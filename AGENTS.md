@@ -12,6 +12,11 @@
 
 版本号写在 `package.json` 的 `version`，提交标题末尾带同一个号；发布时打同名 tag（`v<version>`）。
 
+发布按升的版本位分两级：
+
+- 只升补丁号（最后一位）：打同名 tag 推向远端，不建 GitHub Release；
+- 升次版本号（中间位）：除 tag 外，用同一版本号建 GitHub Release，说明写本版本相对上一版的改动。
+
 ## README 头图
 
 README 顶部的 `assets/hero.png` 是一张模拟 DSH 界面的说明图，由单文件 `assets/hero/source.html` 渲染：画布 1600 × 1000，内联样式与 UI 图标，功能图标引用 `assets/icons/`。
