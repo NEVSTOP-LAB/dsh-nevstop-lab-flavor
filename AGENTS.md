@@ -15,7 +15,13 @@
 合并到 `main` 的同时打同名 tag（`v<version>`）并推送，不等发版窗口：带版本号的合并都要有对应 tag。
 
 - GitHub Release 不是默认动作：只有用户明确要求发 Release 时才建，标签用同一个 `v<version>`；
-- 没被要求时不建 Release，PR 与回复里也不要预告 Release。
+- 没被要求时不建 Release，PR 与回复里也不要预告 Release；
+- 纯文档、约定或注释类改动不动 `version`，也不打新 tag：这类提交标题不带版本号。
+
+Release 标题写成 `v<version> <描述>`：
+
+- 描述一句话说清这版改了什么，不写因果与背景；
+- 整条标题不超过 30 个字符（含版本号），其余细节点进 Release 正文。
 
 ## README 头图
 
