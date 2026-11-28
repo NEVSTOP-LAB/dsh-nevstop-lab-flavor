@@ -403,6 +403,7 @@ try {
   check(shiftedGroup !== undefined && shiftedGroup.turn > 4, '被占号的合成组顺延到更高编号')
   check(shiftedGroup !== undefined && shiftedGroup.items.some((item) => item.text === '压缩后的事项'), '合成组的条目留在合成组里')
   check(flattenMemoItems(reclaimed.doc).filter((row) => row.newTurn === true).length === 1, '摊平列表标出合成组的行')
+  check(reclaimed.doc.groups.map((group) => group.turn).join(',') === '3,5,4', '后到的真实轮次追加在末尾，不按编号插队')
   const emptyPromptAdd = await addMemoItems('sess-turn-fallback3', { turn: 0, prompt: '', items: [{ text: '首条事项' }] })
   check(emptyPromptAdd.doc.groups[0].turn === 1 && emptyPromptAdd.doc.groups[0].newTurn === true, '没有历史轮次时从第 1 组开始并标记')
   await writeMemo('sess-turn-legacy', {
