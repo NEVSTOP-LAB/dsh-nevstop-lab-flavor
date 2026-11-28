@@ -10,12 +10,12 @@
 
 「新增功能」以 README 功能表为准：表里新增一行算次版本号；同一功能内的分项开关、行为增强与新增工具按补丁号处理。
 
-版本号写在 `package.json` 的 `version`，提交标题末尾带同一个号；发布时打同名 tag（`v<version>`）。
+版本号写在 `package.json` 的 `version`，提交标题末尾带同一个号。
 
-发布按升的版本位分两级：
+合并到 `main` 的同时打同名 tag（`v<version>`）并推送，不等发版窗口：带版本号的合并都要有对应 tag。
 
-- 只升补丁号（最后一位）：打同名 tag 推向远端，不建 GitHub Release；
-- 升次版本号（中间位）：除 tag 外，用同一版本号建 GitHub Release，说明写本版本相对上一版的改动。
+- GitHub Release 不是默认动作：只有用户明确要求发 Release 时才建，标签用同一个 `v<version>`；
+- 没被要求时不建 Release，PR 与回复里也不要预告 Release。
 
 ## README 头图
 
