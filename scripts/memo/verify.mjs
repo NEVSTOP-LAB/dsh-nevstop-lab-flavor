@@ -8,14 +8,14 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { addMemoItems, captureSignature, copyMemo, countMemo, dedupeMemoItems, emptyMemo, flattenMemoItems, openMemoItems, readExtractLog, readMemo, readMemoState, reorderMemoGroup, subagentMemoLabel, toggleMemoNode, updateMemoItems, writeMemo, memoRoot } from '../../lib/memo/store.js'
-import { memoCaptureTargetOf } from '../../lib/memo/index.js'
+import { memoCaptureTargetOf, orderByReply, shouldLogReviewMissing } from '../../lib/memo/index.js'
 import { extractCallouts } from '../../lib/memo/callouts.js'
 import { parseExtraction } from '../../lib/memo/extract.js'
 import { anchorQuotes, enforceVerbatim, extractReminders, extractionInput, locateQuote, memoQuoteKey, parseExtractionResult } from '../../lib/memo/extract.js'
 import { readTurn } from '../../lib/memo/turn.js'
 import { DEFAULT_PROMPT as MEMO_DEFAULT_PROMPT } from '../../lib/memo/extract.js'
 import { MEMO_PROMPT } from '../../lib/memo/prompt.js'
-import { similarMemoItemStrict, supersedesMemoText } from '../../lib/memo/merge.js'
+import { supersedesMemoText } from '../../lib/memo/merge.js'
 import { collectText } from '../../lib/memo/extract.js'
 import { orderByAppearance } from '../../lib/memo/extract.js'
 import { extractOpenItems } from '../../lib/memo/openitems.js'
@@ -335,24 +335,23 @@ try {
   check(oversized.includes('…'), '长回复中间用省略号连接')
 
   check(
-    similarMemoItemStrict('刷新页面手测自动收起', '刷新页面手测自动收起（面板是否收起）'),
-    '严格判定接受包含关系',
+    supersedesMemoText('刷新页面手测自动收起', '刷新页面手测自动收起（面板是否收起）'),
+    '跨轮取代接受包含关系',
   )
   check(
-    !similarMemoItemStrict(
+    !supersedesMemoText(
       '托盘「启动网关」尚未自动拉起网页视图，现在是两步',
       '托盘「启动网关」没有自动拉起网页视图，目前是两步操作。',
     ),
-    '严格判定不接受换措辞',
+    '跨轮取代不接受换措辞',
   )
   check(
-    !similarMemoItemStrict(
+    !supersedesMemoText(
       'job 的 run.jsonl 现在是历史快照，不是运行中的实时事件流；要直播需接 /run/<id>/events',
       'job 的 run.jsonl 现在是历史快照，不是运行中的实时事件流（插件的 /run/<id>/events 已经有了，没接进 job 落盘）。',
     ),
-    '严格判定不接受覆盖率不足的改写',
+    '跨轮取代不接受覆盖率不足的改写',
   )
-  check(similarMemoItemStrict('备份后再升级。', '备份后再升级'), '严格判定接受逐字相同')
   check(supersedesMemoText('备份后再升级。', '备份后再升级'), '跨轮取代接受逐字相同')
   check(
     supersedesMemoText('备份 profile 并导出配置，升级后刷新页面', '备份 profile 并导出配置，升级后刷新页面并验证'),
@@ -374,7 +373,7 @@ try {
   check(!MEMO_DEFAULT_PROMPT.includes('## 审查'), '提取指令不再包含审查段')
   check(!MEMO_DEFAULT_PROMPT.includes('0–3 条'), '提取指令取消条数配额')
   check(MEMO_PROMPT.includes('memo_operation') && MEMO_PROMPT.includes('op: read') && MEMO_PROMPT.includes('op: update'), '注入提示讲复核与操作')
-  check(MEMO_PROMPT.includes('这一轮不需要用 op: add'), '注入提示禁止新增条目')
+  check(MEMO_PROMPT.includes('不要用 op: add 新增条目'), '注入提示禁止新增条目')
   check(MEMO_PROMPT.includes('证据不明确就不勾'), '注入提示写明宁漏勿错')
   check(MEMO_PROMPT.includes('分两次调用'), '注入提示写明 read 与 update 分两次调用')
   const planSentences = [
@@ -430,7 +429,7 @@ try {
   check(nestedDrop.dropped.length === 1, '子层被丢弃的计划项计入 dropped')
   check(assistantPlanSentence('下一轮观察 X 是否出现'), '下一轮观察的观察项判为计划')
   check(
-    !similarMemoItemStrict(
+    !supersedesMemoText(
       'job 的 run.jsonl 现在是历史快照，不是运行中的实时事件流；要直播需接 /run/<id>/events',
       'job 的 run.jsonl 现在是历史快照，不是运行中的实时事件流（插件的 /run/<id>/events 已经有了，没接进 job 落盘）。',
     ),
@@ -871,6 +870,7 @@ try {
   })
   const softItems = (await readMemo('sess-soft-state')).groups[0].items
   check(softItems.length === 1 && softItems[0].children[0].done === true, '换措辞吸收时保留勾选状态')
+  check(softItems[0].children[0].closeReason === 'user', '吸收时保留关闭来源')
 
   const sameLeaf = await addMemoItems('sess-same-leaf', {
     turn: 1,
@@ -1185,6 +1185,51 @@ try {
   check(badOp, '未知 op 被拒绝')
   const emptyRead = await operationTool.execute({ operations: [{ op: 'read' }] }, { agent: { session: { id: 'sess-none', seq: 0, snapshotEvents: () => [] } } })
   check(emptyRead.results[0].rowTotal === 0 && emptyRead.openTotal === 0, '空会话返回空明细')
+
+  // 未完成清单要标出子代理归属：否则复核时会把子代理的工作记录当成主会话待办。
+  await addMemoItems('sess-sub-open', { turn: 1, prompt: 'p', items: [{ text: '主会话待办' }] })
+  await addMemoItems('sess-sub-open', { turn: 1, prompt: 'p', items: [{ text: '子代理自己的活' }], parentText: '子代理(reviewer)' })
+  const subOpenRun = await operationTool.execute(
+    { operations: [{ op: 'read' }] },
+    { agent: { session: { id: 'sess-sub-open', seq: 0, snapshotEvents: () => [] } } },
+  )
+  const subOpenRow = subOpenRun.open.find((item) => item.text === '子代理自己的活')
+  check(subOpenRow !== undefined && subOpenRow.subagent === true, '未完成清单标出子代理归属')
+  check(operationTool.output.render({}, subOpenRun)[0].text.includes('[子代理]'), '渲染带子代理前缀')
+
+  // 整批校验前移：合法操作后跟一个非法操作时，前一条也不能落库。
+  const atomicRejected = await operationTool.execute(
+    { operations: [{ op: 'add', items: [{ text: '不该写入的条目' }] }, { op: 'delete' }] },
+    opExec,
+  ).then(() => false, () => true)
+  check(atomicRejected, '合法操作后跟非法操作时整批拒绝')
+  check(!flattenMemoItems(await readMemo('sess-flat')).some((row) => row.text === '不该写入的条目'), '整批拒绝时前一条没有落库')
+
+  const badDone = await operationTool.execute(
+    { operations: [{ op: 'update', items: [{ text: '任意条目', done: 'false' }] }] },
+    opExec,
+  ).then(() => false, () => true)
+  check(badDone, '非布尔 done 被拒绝')
+
+  const orderDoc = {
+    version: 1,
+    sessionId: 'sess-order-fn',
+    groups: [{
+      turn: 2,
+      prompt: '',
+      items: [
+        { id: 'm_b', text: '第二条', quote: '第二条', done: false, source: 'agent', children: [] },
+        { id: 'm_a', text: '第一条', quote: '第一条', done: false, source: 'agent', children: [] },
+        { id: 'm_sub', text: '子代理(reviewer)', done: false, source: 'agent', subagent: true, children: [{ id: 'm_c', text: '子代理的活', done: false, source: 'agent', children: [] }] },
+      ],
+    }],
+  }
+  const orderedIds = orderByReply(orderDoc, 2, '第一条写在前面。第二条写在后面。')
+  check(orderedIds.join(',') === 'm_a,m_b', '按 quote 在回复中的位置排序并跳过子代理节点')
+  check(orderByReply(orderDoc, 2, '没有原文').length === 0, '全部定位不到时不排序')
+  check(shouldLogReviewMissing(2, undefined, 3) === true, '没有复核时记 review missing')
+  check(shouldLogReviewMissing(2, 3, 3) === false, '本轮复核过时不记')
+  check(shouldLogReviewMissing(0, undefined, 3) === false, '没有未完成条目时不记')
 
   const reorderSeed = await addMemoItems('sess-order', {
     turn: 1,
