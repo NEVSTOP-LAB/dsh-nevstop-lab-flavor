@@ -5,13 +5,13 @@
  * 只依赖 Node 内置模块，在 `.tmp/memo-verify` 下自建 `DSH_HOME`，跑完清理。
  * 任何断言失败打印 `memo verify: <原因>` 并以退出码 1 结束；全部通过输出一行 `memo verified`。
  */
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { addMemoItems, captureSignature, copyMemo, countMemo, dedupeMemoItems, emptyMemo, flattenMemoItems, openMemoItems, readExtractLog, readMemo, resolveMemoItems, subagentMemoLabel, toggleMemoNode, updateMemoItems, writeMemo, memoRoot } from '../../lib/memo/store.js'
+import { addMemoItems, captureSignature, copyMemo, countMemo, dedupeMemoItems, emptyMemo, flattenMemoItems, openMemoItems, readExtractLog, readMemo, readMemoState, resolveMemoItems, subagentMemoLabel, toggleMemoNode, updateMemoItems, writeMemo, memoRoot } from '../../lib/memo/store.js'
 import { memoCaptureTargetOf } from '../../lib/memo/index.js'
 import { extractCallouts } from '../../lib/memo/callouts.js'
 import { parseExtraction } from '../../lib/memo/extract.js'
-import { extractionInput, matchResolved, parseExtractionResult } from '../../lib/memo/extract.js'
+import { anchorQuotes, enforceVerbatim, extractReminders, extractionInput, locateQuote, matchResolved, memoQuoteKey, parseExtractionResult } from '../../lib/memo/extract.js'
 import { readTurn } from '../../lib/memo/turn.js'
 import { DEFAULT_PROMPT as MEMO_DEFAULT_PROMPT } from '../../lib/memo/extract.js'
 import { MEMO_PROMPT } from '../../lib/memo/prompt.js'
@@ -115,14 +115,71 @@ try {
   const copyAgain = await copyMemo(session, 'sess-fork')
   check(copyAgain.copied === false, '分叉复制幂等')
 
-  writeFileSync(join(memoRoot(), session + '.json'), '{ not json', 'utf8')
-  const broken = await readMemo(session)
-  check(broken.groups.length === 0, '坏文件按空文档读取')
+  // 主文件坏掉但备份可用：读回备份、标记读取状态，写入前把坏文件原样留档。
+  const sessionFile = join(memoRoot(), session + '.json')
+  const beforeCorrupt = await readMemo(session)
+  writeFileSync(sessionFile, '{ not json', 'utf8')
+  const brokenState = await readMemoState(session)
+  check(brokenState.ok === false && brokenState.backup === true, '坏文件改用备份并标记读取状态')
+  check(brokenState.doc.groups.length === beforeCorrupt.groups.length, '备份内容完整读回')
   const recovered = await addMemoItems(session, { turn: 2, prompt: '第二轮', items: [{ text: '恢复后仍可写入' }] })
   check(recovered.added === 1, '坏文件之后仍可写入')
+  check(readdirSync(memoRoot()).some((name) => name.startsWith(session + '.json.corrupt-')), '坏文件原样留档')
 
   const counts = countMemo(recovered.doc)
   check(counts.total === recovered.total, '计数与工具结果一致')
+
+  // 每次成功写入前保留上一份；备份不包含本次新写入的内容。
+  await addMemoItems('sess-backup', { turn: 1, prompt: 'p1', items: [{ text: '第一条备份数据' }] })
+  await addMemoItems('sess-backup', { turn: 1, prompt: 'p1', items: [{ text: '第二条备份数据' }] })
+  const backupDoc = JSON.parse(readFileSync(join(memoRoot(), 'sess-backup.json.bak'), 'utf8'))
+  const backupTexts = backupDoc.groups[0].items.map((item) => item.text)
+  check(backupTexts.includes('第一条备份数据'), '写入前保留上一份备份')
+  check(backupTexts.every((text) => text !== '第二条备份数据'), '备份是上一版而不是当前版')
+
+  // 并发写入串行化：两个批次都不丢。
+  await Promise.all([
+    addMemoItems('sess-concurrent', { turn: 1, prompt: 'p', items: [{ text: '并发批次 A' }] }),
+    addMemoItems('sess-concurrent', { turn: 1, prompt: 'p', items: [{ text: '并发批次 B' }] }),
+  ])
+  const concurrentTexts = (await readMemo('sess-concurrent')).groups[0].items.map((item) => item.text)
+  check(concurrentTexts.includes('并发批次 A') && concurrentTexts.includes('并发批次 B'), '并发写入不互相覆盖')
+
+  // 主文件缺失但备份还在：用备份显示，写入后主文件恢复且旧条目不丢。
+  await addMemoItems('sess-missing', { turn: 1, prompt: 'p', items: [{ text: '缺失前的数据' }] })
+  await addMemoItems('sess-missing', { turn: 1, prompt: 'p', items: [{ text: '第二次数据' }] })
+  rmSync(join(memoRoot(), 'sess-missing.json'), { force: true })
+  const missingState = await readMemoState('sess-missing')
+  check(missingState.ok === false && missingState.reason === 'missing' && missingState.backup === true, '主文件缺失时改用备份')
+  const missingRestore = await addMemoItems('sess-missing', { turn: 2, prompt: 'p', items: [{ text: '恢复后的新条目' }] })
+  const missingTexts = missingRestore.doc.groups.flatMap((group) => group.items.map((item) => item.text))
+  check(missingTexts.includes('缺失前的数据') && missingTexts.includes('恢复后的新条目'), '写入后主文件恢复且旧条目仍在')
+
+  // 空写保护：有数据时拒绝把文档写成空。
+  const emptyRefused = await writeMemo('sess-backup', { groups: [] }).then(() => false, () => true)
+  check(emptyRefused, '拒绝用空文档覆盖已有条目')
+  check((await readMemo('sess-backup')).groups[0].items.length >= 1, '拒绝空写后原数据仍在')
+
+  // 读失败（路径变成目录）时标记不可读并拒绝写入，绝不覆盖。
+  await addMemoItems('sess-unreadable', { turn: 1, prompt: 'p', items: [{ text: '读失败前的数据' }] })
+  const unreadableFile = join(memoRoot(), 'sess-unreadable.json')
+  rmSync(unreadableFile, { force: true })
+  rmSync(unreadableFile + '.bak', { force: true })
+  mkdirSync(unreadableFile, { recursive: true })
+  const unreadableState = await readMemoState('sess-unreadable')
+  check(unreadableState.ok === false && unreadableState.reason === 'read', '读失败被标记为不可读')
+  const unreadableWrite = await addMemoItems('sess-unreadable', { turn: 2, prompt: 'p', items: [{ text: '不该写进去' }] }).then(() => false, () => true)
+  check(unreadableWrite, '读失败时拒绝写入')
+  check(existsSync(unreadableFile), '读失败后原路径仍在')
+  rmSync(unreadableFile, { recursive: true, force: true })
+
+  // 坏文件且没有备份：标记损坏，写入时先留档再继续，不直接覆盖。
+  writeFileSync(join(memoRoot(), 'sess-corrupt-nobackup.json'), '{ not json', 'utf8')
+  const noBackupState = await readMemoState('sess-corrupt-nobackup')
+  check(noBackupState.ok === false && noBackupState.reason === 'parse' && noBackupState.backup === false, '坏文件且无备份时标记损坏')
+  const afterNoBackup = await addMemoItems('sess-corrupt-nobackup', { turn: 1, prompt: 'p', items: [{ text: '坏文件后的新条目' }] })
+  check(afterNoBackup.added === 1, '无备份的坏文件仍可继续写入')
+  check(readdirSync(memoRoot()).some((name) => name.startsWith('sess-corrupt-nobackup.json.corrupt-')), '无备份的坏文件也原样留档')
 
   const traversal = await readMemo('../escape')
   check(traversal.groups.length === 0, '非法会话标识读取为空')
@@ -144,6 +201,7 @@ try {
   check(callouts[0] !== undefined && callouts[0].kind === 'WARNING', '识别 callout 类型')
   check(callouts[0] !== undefined && callouts[0].text.includes('升级前先备份 profile'), '合并标题与正文')
   check(callouts[0] !== undefined && callouts[0].text.includes('第二步再刷新页面'), '合并多行正文')
+  check(callouts[0] !== undefined && callouts[0].text === '升级前先备份 profile。\n第二步再刷新页面。', 'callout 正文保留原行结构')
   check(extractCallouts('没有 callout 的正文') .length === 0, '无 callout 时为空')
   const fiveCallouts = extractCallouts(
     ['NOTE', 'TIP', 'IMPORTANT', 'WARNING', 'CAUTION'].map((kind) => `> [!${kind}]\n> ${kind} 正文`).join('\n\n'),
@@ -178,6 +236,10 @@ try {
   check(storedCallouts[0] !== undefined && storedCallouts[0].callout === 'WARNING', 'callout 类型持久化')
   check(storedCallouts[1] !== undefined && storedCallouts[1].callout === undefined, '未知 callout 被忽略')
 
+  await addMemoItems('sess-quote', { turn: 2, prompt: 'p', items: [{ text: '升级前先备份 profile', quote: '升级前先备份 profile' }] })
+  const storedQuote = (await readMemo('sess-quote')).groups[0].items[0]
+  check(storedQuote !== undefined && storedQuote.quote === '升级前先备份 profile', '原文定位持久化')
+
   const extracted = parseExtraction('Sure:\n{"items":[{"text":"备份后再升级","callout":"warning","children":["导出配置"]},{"text":""}]}\nDone')
   check(extracted.length === 1, '提取器忽略空条目')
   check(extracted[0] !== undefined && extracted[0].callout === 'WARNING', '提取器规范化 callout 类型')
@@ -201,6 +263,61 @@ try {
   const withDuplicates = parseExtractionResult('{"items":[],"resolved":[],"duplicates":["待你处理的仍是两件"]}')
   check(withDuplicates.duplicates.length === 1, '提取结果带出重复条目')
   check(MEMO_DEFAULT_PROMPT.includes('## 去重'), '提取指令含去重段')
+
+  // 原文校验：提取结果只允许逐字摘用的片段
+  const quoteReply = [
+    '改完了，说明如下：',
+    '',
+    '- **升级前先备份 profile**',
+    '- 第二步再刷新页面',
+    '',
+    '> [!WARNING]',
+    '> 不要跳过回归。',
+  ].join('\n')
+  const exactQuote = locateQuote('升级前先备份 profile', quoteReply)
+  check(exactQuote !== null && exactQuote.text === '升级前先备份 profile', '原文逐字定位命中')
+  const markedQuote = locateQuote('**升级前先备份 profile**', quoteReply)
+  check(markedQuote !== null && markedQuote.text.includes('升级前先备份 profile'), '带 Markdown 记号的原文照常定位')
+  const bulletQuote = locateQuote('- 第二步再刷新页面', quoteReply)
+  check(bulletQuote !== null && bulletQuote.text === '第二步再刷新页面', '行首列表符号可去掉后定位')
+  const wrappedQuote = locateQuote('升级前先备份 profile 第二步再刷新页面', quoteReply)
+  check(wrappedQuote !== null && wrappedQuote.text.includes('升级前先备份 profile') && wrappedQuote.text.includes('第二步'), '跨行原文按空白差异定位')
+  check(locateQuote('升级前记得备份配置', quoteReply) === null, '改写后的措辞定位不到')
+  check(memoQuoteKey('> [!WARNING]\n> 不要跳过回归。') === '不要跳过回归。', '检索键去掉 callout 标记与行首符号')
+  check(memoQuoteKey('- **升级前先备份 profile**') === '升级前先备份profile', '检索键去掉列表符号与强调记号')
+
+  const enforced = enforceVerbatim(
+    [{ text: '升级前记得备份配置' }, { text: '第二步再刷新页面', children: ['升级前先备份 profile'] }],
+    [quoteReply],
+  )
+  check(enforced.items.length === 1 && enforced.items[0].text === '第二步再刷新页面', '非原文条目被丢弃、原文条目保留')
+  check(enforced.items[0] !== undefined && enforced.items[0].quote === '第二步再刷新页面', '保留的条目带原文定位')
+  check(enforced.items[0] !== undefined && enforced.items[0].children[0].quote === '**升级前先备份 profile**', '子任务同样回填原文定位')
+  check(enforced.dropped.length === 1 && enforced.dropped[0] === '升级前记得备份配置', '被丢弃的文本进入审计')
+  const droppedAll = enforceVerbatim([{ text: '整条改写', children: ['另一个改写'] }], [quoteReply])
+  check(droppedAll.items.length === 0 && droppedAll.dropped.length === 2, '定位不到的父子项全部进入审计')
+
+  // 格式跟着原文：普通句子不造 callout，落在 callout 里的条目整块收录并取原类型
+  const invented = enforceVerbatim([{ text: '升级前先备份 profile', callout: 'IMPORTANT' }], [quoteReply])
+  check(invented.items[0] !== undefined && invented.items[0].callout === undefined, '普通句子上的 callout 被清除')
+  check(invented.items[0] !== undefined && invented.items[0].text === '**升级前先备份 profile**', '半句补成完整的原文行')
+  const inCallout = enforceVerbatim([{ text: '不要跳过回归' }], [quoteReply])
+  check(inCallout.items[0] !== undefined && inCallout.items[0].callout === 'WARNING', '落在 callout 内的条目沿用原类型')
+  check(inCallout.items[0] !== undefined && inCallout.items[0].text === '不要跳过回归。', 'callout 正文整块收录')
+  const wholeCallout = enforceVerbatim([{ text: '> [!WARNING]\n> 不要跳过回归。' }], [quoteReply])
+  check(
+    wholeCallout.items[0] !== undefined && wholeCallout.items[0].text === '不要跳过回归。' && wholeCallout.items[0].callout === 'WARNING',
+    '整块 callout 去掉标记后按原类型收录',
+  )
+  const multilineCallout = '回复：\n\n> [!NOTE]\n> 第一条。\n> 第二条。\n'
+  const wholeMulti = enforceVerbatim([{ text: '第一条' }], [multilineCallout])
+  check(wholeMulti.items[0] !== undefined && wholeMulti.items[0].text === '第一条。\n第二条。', 'callout 多行正文整块收录')
+  const promoted = enforceVerbatim([{ text: '自造标题', children: ['第二步再刷新页面'] }], [quoteReply])
+  check(promoted.items.length === 1 && promoted.items[0].text === '第二步再刷新页面', '父项非原文时提升子项而不是整棵丢弃')
+  check(promoted.dropped.length === 1 && promoted.dropped[0] === '自造标题', '被丢弃的父项进入审计')
+
+  const anchoredQuote = anchorQuotes([{ text: '不要跳过回归' }], [quoteReply])
+  check(anchoredQuote[0] !== undefined && anchoredQuote[0].quote === '不要跳过回归', '规则条目回填原文定位且不改正文')
   const duplicateTargets = matchResolved(
     ['待你处理的仍是两件'],
     [{ id: 'm_dup_fixture', turn: 11, text: '待你处理的仍是两件' }],
@@ -264,6 +381,11 @@ try {
   )
   check(strictMiss.length === 0, '自动回收不会因为换措辞而勾掉条目')
   check(MEMO_DEFAULT_PROMPT.includes('宁缺勿滥'), '提取指令写明宁缺勿滥')
+  check(MEMO_DEFAULT_PROMPT.includes('逐字复制的连续原文'), '提取指令要求逐字摘用原文')
+  check(MEMO_DEFAULT_PROMPT.includes('不要自行归类'), '提取指令要求格式跟随原文')
+  check(MEMO_DEFAULT_PROMPT.includes('普通句子、普通引用、普通清单一律不填 callout'), '提取指令禁止自造 callout')
+  check(MEMO_DEFAULT_PROMPT.includes('宿主会丢弃定位不到原文的条目'), '提取指令说明定位不到会被丢弃')
+  check(MEMO_DEFAULT_PROMPT.includes('直接摘用回复里那句提问或结论本身'), '提取指令要求原样摘用用户决定句')
   check(MEMO_DEFAULT_PROMPT.includes('Callout 卡片'), '提取指令写明 callout 卡片同样可回收')
   check(MEMO_DEFAULT_PROMPT.includes('## 新增') && MEMO_DEFAULT_PROMPT.includes('## 审查'), '提取指令分新增与审查两段')
   check(MEMO_DEFAULT_PROMPT.includes('不适用于这类清单'), '提取指令保留「宁少勿多不适用于结尾清单」的例外')
@@ -308,6 +430,16 @@ try {
   ])
   check(childPlans.items.length === 1 && childPlans.items[0].children.length === 1, '清单子项里的计划句同样被剔除')
   check(childPlans.items[0].children[0].text === '你需要刷新页面确认', '清单里给用户的子项原样保留')
+  const wholeCalloutPlan = stripAssistantPlans([
+    { text: '先备份。\n下一轮我会看日志。', callout: 'WARNING', whole: true },
+  ])
+  check(
+    wholeCalloutPlan.items.length === 1 && wholeCalloutPlan.items[0].text.includes('下一轮我会看日志'),
+    'callout 整块收录不在块内删句',
+  )
+  check(wholeCalloutPlan.items[0] !== undefined && wholeCalloutPlan.items[0].whole === undefined, '整块标记不留在条目上')
+  const purePlanCallout = stripAssistantPlans([{ text: '下一轮我会看日志。', callout: 'NOTE', whole: true }])
+  check(purePlanCallout.items.length === 0 && purePlanCallout.dropped.length === 1, '整块都是计划的 callout 仍被丢弃')
   const planParent = stripAssistantPlans([
     { text: '拿到 PASS 我再更新 PR', children: [{ text: '你需要把插件切回 git tag' }] },
   ])
@@ -597,6 +729,31 @@ try {
   })()
   check((await collectText(blockStream)).text === 'from block', '只发完整块时回落到 block-end')
 
+  const fakeLlm = (text) => ({
+    stream: () => (async function* () {
+      yield { type: 'text-delta', text }
+      yield { type: 'finish', reason: { kind: 'stop' } }
+    })(),
+  })
+  const verbatimExtract = await extractReminders({
+    llm: fakeLlm('{"items":[{"text":"备份后再升级"}],"resolved":[],"duplicates":[]}'),
+    selection: { provider: 'p', model: 'm' },
+    prompt: '用户提示',
+    reply: '改完了。\n- 备份后再升级\n',
+    open: [],
+  })
+  check(verbatimExtract.items.length === 1 && verbatimExtract.items[0].text === '备份后再升级', '提取只接受原文条目')
+  check(verbatimExtract.items[0] !== undefined && verbatimExtract.items[0].quote === '备份后再升级', '提取条目带原文定位')
+  const rewrittenExtract = await extractReminders({
+    llm: fakeLlm('{"items":[{"text":"记得先备份"}],"resolved":[],"duplicates":[]}'),
+    selection: { provider: 'p', model: 'm' },
+    prompt: '用户提示',
+    reply: '改完了。\n- 备份后再升级\n',
+    open: [],
+  })
+  check(rewrittenExtract.items.length === 0 && rewrittenExtract.failure === 'items not verbatim', '改写条目被丢弃并判为提取失败')
+  check(rewrittenExtract.dropped.length === 1, '被丢弃的条目进入审计')
+
   const manyOpenLines = Array.from({ length: 80 }, () => ({ turn: 1, text: '很长的一条未完成条目'.repeat(20) }))
   const budgeted = extractionInput('提示', 'A'.repeat(30000), manyOpenLines)
   check(budgeted.length <= 12000, '清单与回复合并后不超过输入预算')
@@ -678,6 +835,8 @@ try {
   check(open[0] !== undefined && open[0].text.includes('仍未覆盖'), '父项取触发句')
   check(open[0] !== undefined && open[0].children.length === 3, '三条列表项成为子任务')
   check(open[0] !== undefined && open[0].children[0].text.includes('完全重复文本'), '保留清单原文顺序')
+  const boldOpen = extractOpenItems('**还没做的：**\n- 手测跳转')
+  check(boldOpen[0] !== undefined && boldOpen[0].text === '**还没做的：**', '父项保留原文粗体与冒号')
   check(extractOpenItems('改完了，说明如下：\n\n- 第一条\n- 第二条').length === 0, '无触发词的列表不收录')
   const nestedOpen = extractOpenItems('下一步：\n\n- 一级\n  - 二级\n  - 二级 B')
   check(nestedOpen.length === 1 && nestedOpen[0].children.length === 1, '清单父项只挂一级列表项')
