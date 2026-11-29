@@ -373,6 +373,16 @@ try {
   ])
   check(childPlans.items.length === 1 && childPlans.items[0].children.length === 1, '清单子项里的计划句同样被剔除')
   check(childPlans.items[0].children[0].text === '你需要刷新页面确认', '清单里给用户的子项原样保留')
+  const wholeCalloutPlan = stripAssistantPlans([
+    { text: '先备份。\n下一轮我会看日志。', callout: 'WARNING', whole: true },
+  ])
+  check(
+    wholeCalloutPlan.items.length === 1 && wholeCalloutPlan.items[0].text.includes('下一轮我会看日志'),
+    'callout 整块收录不在块内删句',
+  )
+  check(wholeCalloutPlan.items[0] !== undefined && wholeCalloutPlan.items[0].whole === undefined, '整块标记不留在条目上')
+  const purePlanCallout = stripAssistantPlans([{ text: '下一轮我会看日志。', callout: 'NOTE', whole: true }])
+  check(purePlanCallout.items.length === 0 && purePlanCallout.dropped.length === 1, '整块都是计划的 callout 仍被丢弃')
   const planParent = stripAssistantPlans([
     { text: '拿到 PASS 我再更新 PR', children: [{ text: '你需要把插件切回 git tag' }] },
   ])
