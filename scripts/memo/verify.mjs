@@ -11,7 +11,7 @@ import { addMemoItems, captureSignature, copyMemo, countMemo, dedupeMemoItems, e
 import { memoCaptureTargetOf } from '../../lib/memo/index.js'
 import { extractCallouts } from '../../lib/memo/callouts.js'
 import { parseExtraction } from '../../lib/memo/extract.js'
-import { anchorQuotes, enforceVerbatim, extractReminders, extractionInput, locateQuote, matchResolved, parseExtractionResult } from '../../lib/memo/extract.js'
+import { anchorQuotes, enforceVerbatim, extractReminders, extractionInput, locateQuote, matchResolved, memoQuoteKey, parseExtractionResult } from '../../lib/memo/extract.js'
 import { readTurn } from '../../lib/memo/turn.js'
 import { DEFAULT_PROMPT as MEMO_DEFAULT_PROMPT } from '../../lib/memo/extract.js'
 import { MEMO_PROMPT } from '../../lib/memo/prompt.js'
@@ -144,6 +144,7 @@ try {
   check(callouts[0] !== undefined && callouts[0].kind === 'WARNING', '识别 callout 类型')
   check(callouts[0] !== undefined && callouts[0].text.includes('升级前先备份 profile'), '合并标题与正文')
   check(callouts[0] !== undefined && callouts[0].text.includes('第二步再刷新页面'), '合并多行正文')
+  check(callouts[0] !== undefined && callouts[0].text === '升级前先备份 profile。\n第二步再刷新页面。', 'callout 正文保留原行结构')
   check(extractCallouts('没有 callout 的正文') .length === 0, '无 callout 时为空')
   const fiveCallouts = extractCallouts(
     ['NOTE', 'TIP', 'IMPORTANT', 'WARNING', 'CAUTION'].map((kind) => `> [!${kind}]\n> ${kind} 正文`).join('\n\n'),
@@ -225,16 +226,38 @@ try {
   const wrappedQuote = locateQuote('升级前先备份 profile 第二步再刷新页面', quoteReply)
   check(wrappedQuote !== null && wrappedQuote.text.includes('升级前先备份 profile') && wrappedQuote.text.includes('第二步'), '跨行原文按空白差异定位')
   check(locateQuote('升级前记得备份配置', quoteReply) === null, '改写后的措辞定位不到')
+  check(memoQuoteKey('> [!WARNING]\n> 不要跳过回归。') === '不要跳过回归。', '检索键去掉 callout 标记与行首符号')
+  check(memoQuoteKey('- **升级前先备份 profile**') === '升级前先备份profile', '检索键去掉列表符号与强调记号')
 
   const enforced = enforceVerbatim(
-    [{ text: '升级前记得备份配置' }, { text: '第二步再刷新页面', children: ['不要跳过回归'] }],
+    [{ text: '升级前记得备份配置' }, { text: '第二步再刷新页面', children: ['升级前先备份 profile'] }],
     [quoteReply],
   )
   check(enforced.items.length === 1 && enforced.items[0].text === '第二步再刷新页面', '非原文条目被丢弃、原文条目保留')
   check(enforced.items[0] !== undefined && enforced.items[0].quote === '第二步再刷新页面', '保留的条目带原文定位')
-  check(enforced.items[0] !== undefined && enforced.items[0].children[0].quote === '不要跳过回归', '子任务同样回填原文定位')
+  check(enforced.items[0] !== undefined && enforced.items[0].children[0].quote === '**升级前先备份 profile**', '子任务同样回填原文定位')
   check(enforced.dropped.length === 1 && enforced.dropped[0] === '升级前记得备份配置', '被丢弃的文本进入审计')
-  check(enforceVerbatim([{ text: '整条改写', children: ['另一个改写'] }], [quoteReply]).items.length === 0, '定位不到时整棵子树丢弃')
+  const droppedAll = enforceVerbatim([{ text: '整条改写', children: ['另一个改写'] }], [quoteReply])
+  check(droppedAll.items.length === 0 && droppedAll.dropped.length === 2, '定位不到的父子项全部进入审计')
+
+  // 格式跟着原文：普通句子不造 callout，落在 callout 里的条目整块收录并取原类型
+  const invented = enforceVerbatim([{ text: '升级前先备份 profile', callout: 'IMPORTANT' }], [quoteReply])
+  check(invented.items[0] !== undefined && invented.items[0].callout === undefined, '普通句子上的 callout 被清除')
+  check(invented.items[0] !== undefined && invented.items[0].text === '**升级前先备份 profile**', '半句补成完整的原文行')
+  const inCallout = enforceVerbatim([{ text: '不要跳过回归' }], [quoteReply])
+  check(inCallout.items[0] !== undefined && inCallout.items[0].callout === 'WARNING', '落在 callout 内的条目沿用原类型')
+  check(inCallout.items[0] !== undefined && inCallout.items[0].text === '不要跳过回归。', 'callout 正文整块收录')
+  const wholeCallout = enforceVerbatim([{ text: '> [!WARNING]\n> 不要跳过回归。' }], [quoteReply])
+  check(
+    wholeCallout.items[0] !== undefined && wholeCallout.items[0].text === '不要跳过回归。' && wholeCallout.items[0].callout === 'WARNING',
+    '整块 callout 去掉标记后按原类型收录',
+  )
+  const multilineCallout = '回复：\n\n> [!NOTE]\n> 第一条。\n> 第二条。\n'
+  const wholeMulti = enforceVerbatim([{ text: '第一条' }], [multilineCallout])
+  check(wholeMulti.items[0] !== undefined && wholeMulti.items[0].text === '第一条。\n第二条。', 'callout 多行正文整块收录')
+  const promoted = enforceVerbatim([{ text: '自造标题', children: ['第二步再刷新页面'] }], [quoteReply])
+  check(promoted.items.length === 1 && promoted.items[0].text === '第二步再刷新页面', '父项非原文时提升子项而不是整棵丢弃')
+  check(promoted.dropped.length === 1 && promoted.dropped[0] === '自造标题', '被丢弃的父项进入审计')
 
   const anchoredQuote = anchorQuotes([{ text: '不要跳过回归' }], [quoteReply])
   check(anchoredQuote[0] !== undefined && anchoredQuote[0].quote === '不要跳过回归', '规则条目回填原文定位且不改正文')
@@ -302,6 +325,8 @@ try {
   check(strictMiss.length === 0, '自动回收不会因为换措辞而勾掉条目')
   check(MEMO_DEFAULT_PROMPT.includes('宁缺勿滥'), '提取指令写明宁缺勿滥')
   check(MEMO_DEFAULT_PROMPT.includes('逐字复制的连续原文'), '提取指令要求逐字摘用原文')
+  check(MEMO_DEFAULT_PROMPT.includes('不要自行归类'), '提取指令要求格式跟随原文')
+  check(MEMO_DEFAULT_PROMPT.includes('普通句子、普通引用、普通清单一律不填 callout'), '提取指令禁止自造 callout')
   check(MEMO_DEFAULT_PROMPT.includes('宿主会丢弃定位不到原文的条目'), '提取指令说明定位不到会被丢弃')
   check(MEMO_DEFAULT_PROMPT.includes('直接摘用回复里那句提问或结论本身'), '提取指令要求原样摘用用户决定句')
   check(MEMO_DEFAULT_PROMPT.includes('Callout 卡片'), '提取指令写明 callout 卡片同样可回收')
@@ -743,6 +768,8 @@ try {
   check(open[0] !== undefined && open[0].text.includes('仍未覆盖'), '父项取触发句')
   check(open[0] !== undefined && open[0].children.length === 3, '三条列表项成为子任务')
   check(open[0] !== undefined && open[0].children[0].text.includes('完全重复文本'), '保留清单原文顺序')
+  const boldOpen = extractOpenItems('**还没做的：**\n- 手测跳转')
+  check(boldOpen[0] !== undefined && boldOpen[0].text === '**还没做的：**', '父项保留原文粗体与冒号')
   check(extractOpenItems('改完了，说明如下：\n\n- 第一条\n- 第二条').length === 0, '无触发词的列表不收录')
   const nestedOpen = extractOpenItems('下一步：\n\n- 一级\n  - 二级\n  - 二级 B')
   check(nestedOpen.length === 1 && nestedOpen[0].children.length === 1, '清单父项只挂一级列表项')
