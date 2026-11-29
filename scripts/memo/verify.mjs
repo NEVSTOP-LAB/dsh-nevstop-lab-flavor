@@ -750,6 +750,17 @@ try {
   const reasonReopenDoc = await readMemo('sess-reason')
   check(reasonReopen.updated === 1 && reasonReopenDoc.groups[0].items[0].closeReason === undefined, '取消勾选清空关闭来源')
 
+  // 短引：不足 8 个字符不做包含匹配，只有全表唯一包含它时命中。
+  await addMemoItems('sess-short-quote', {
+    turn: 1,
+    prompt: 'p',
+    items: [{ text: '还没做的', children: ['请先补齐孙任务 A1 的说明', '请先补齐孙任务 B2 的说明'] }],
+  })
+  const shortHit = await updateMemoItems('sess-short-quote', { items: [{ text: '孙任务 A1' }] })
+  check(shortHit.updated === 1, '不足 8 个字符的短引在全表唯一时命中')
+  const shortMiss = await updateMemoItems('sess-short-quote', { items: [{ text: '孙任务' }] })
+  check(shortMiss.updated === 0 && shortMiss.unmatchedTotal === 1, '短引对应多条时不命中')
+
   const ordered = orderByAppearance([{ text: 'C' }, { text: 'A' }, { text: 'B' }], '先做 A，然后 B，最后 C。')
   check(ordered.map((item) => item.text).join('') === 'ABC', '按文中首次出现位置排序')
   const paraphrased = orderByAppearance([{ text: '乙' }, { text: '甲' }], '甲 与 乙')
@@ -1197,12 +1208,24 @@ try {
   check(batchUpdate.results[0].updated === 1, '同一个调用里 update 生效')
   const batchLeaf = flattenMemoItems(await readMemo('sess-flat')).find((row) => row.text === '批量写入的条目')
   check(batchLeaf !== undefined && batchLeaf.closeReason === 'agent-obsolete', '工具勾选记录 agent-obsolete')
+  const readClosed = await operationTool.execute({ operations: [{ op: 'read', includeDone: true }] }, opExec)
+  check(readClosed.results[0].rows.some((row) => row.closeReason === 'agent-obsolete'), 'read 行带关闭来源')
+  check(operationTool.output.render({}, readClosed)[0].text.includes('{agent-obsolete}'), 'read 渲染显示关闭来源')
   const badBatch = await operationTool.execute({ operations: [{ op: 'add', items: [] }] }, opExec).then(() => false, () => true)
   check(badBatch, '参数非法时整批拒绝')
   const badOp = await operationTool.execute({ operations: [{ op: 'delete' }] }, opExec).then(() => false, () => true)
   check(badOp, '未知 op 被拒绝')
   const emptyRead = await operationTool.execute({ operations: [{ op: 'read' }] }, { agent: { session: { id: 'sess-none', seq: 0, snapshotEvents: () => [] } } })
   check(emptyRead.results[0].rowTotal === 0 && emptyRead.openTotal === 0, '空会话返回空明细')
+
+  // 默认 read 会带回未完成叶子的祖先节点：rowTotal 数的是行数，不是叶子数。
+  await addMemoItems('sess-read-tree', { turn: 1, prompt: 'p', items: [{ text: '父任务', children: ['子任务 B'] }] })
+  const readTree = await operationTool.execute(
+    { operations: [{ op: 'read', limit: 0 }] },
+    { agent: { session: { id: 'sess-read-tree', seq: 0, snapshotEvents: () => [] } } },
+  )
+  check(readTree.results[0].rowTotal === 2, 'read 的 rowTotal 含未完成祖先节点')
+  check(readTree.openTotal === 1, 'open 仍只数叶子')
 
   // 未完成清单要标出子代理归属：否则复核时会把子代理的工作记录当成主会话待办。
   await addMemoItems('sess-sub-open', { turn: 1, prompt: 'p', items: [{ text: '主会话待办' }] })
