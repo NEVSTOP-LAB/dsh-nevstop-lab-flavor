@@ -14,7 +14,7 @@ import { parseExtraction } from '../../lib/memo/extract.js'
 import { anchorQuotes, enforceVerbatim, extractReminders, extractionInput, locateQuote, memoQuoteKey, parseExtractionResult } from '../../lib/memo/extract.js'
 import { readTurn } from '../../lib/memo/turn.js'
 import { DEFAULT_PROMPT as MEMO_DEFAULT_PROMPT } from '../../lib/memo/extract.js'
-import { MEMO_PROMPT } from '../../lib/memo/prompt.js'
+import { MEMO_PROMPT, resolveReviewPrompt } from '../../lib/memo/prompt.js'
 import { supersedesMemoText } from '../../lib/memo/merge.js'
 import { collectText } from '../../lib/memo/extract.js'
 import { orderByAppearance } from '../../lib/memo/extract.js'
@@ -375,6 +375,9 @@ try {
   check(MEMO_PROMPT.includes('memo_operation') && MEMO_PROMPT.includes('op: read') && MEMO_PROMPT.includes('op: update'), '注入提示讲复核与操作')
   check(MEMO_PROMPT.includes('不要用 op: add 新增条目'), '注入提示禁止新增条目')
   check(MEMO_PROMPT.includes('证据不明确就不勾'), '注入提示写明宁漏勿错')
+  check(resolveReviewPrompt('') === MEMO_PROMPT, '没有自定义注入提示词时用内置文本')
+  check(resolveReviewPrompt('   ') === MEMO_PROMPT, '空白自定义注入提示词按未设置处理')
+  check(resolveReviewPrompt('自定义复核指令') === '自定义复核指令', '自定义注入提示词原样生效')
   check(MEMO_PROMPT.includes('分两次调用'), '注入提示写明 read 与 update 分两次调用')
   const planSentences = [
     '- 下一轮我会看 `_extract.log` 里的 turn fallback',
