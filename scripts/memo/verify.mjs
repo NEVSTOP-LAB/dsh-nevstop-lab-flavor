@@ -5,9 +5,9 @@
  * 只依赖 Node 内置模块，在 `.tmp/memo-verify` 下自建 `DSH_HOME`，跑完清理。
  * 任何断言失败打印 `memo verify: <原因>` 并以退出码 1 结束；全部通过输出一行 `memo verified`。
  */
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { addMemoItems, captureSignature, copyMemo, countMemo, dedupeMemoItems, emptyMemo, flattenMemoItems, openMemoItems, readExtractLog, readMemo, resolveMemoItems, subagentMemoLabel, toggleMemoNode, updateMemoItems, writeMemo, memoRoot } from '../../lib/memo/store.js'
+import { addMemoItems, captureSignature, copyMemo, countMemo, dedupeMemoItems, emptyMemo, flattenMemoItems, openMemoItems, readExtractLog, readMemo, readMemoState, resolveMemoItems, subagentMemoLabel, toggleMemoNode, updateMemoItems, writeMemo, memoRoot } from '../../lib/memo/store.js'
 import { memoCaptureTargetOf } from '../../lib/memo/index.js'
 import { extractCallouts } from '../../lib/memo/callouts.js'
 import { parseExtraction } from '../../lib/memo/extract.js'
@@ -115,14 +115,71 @@ try {
   const copyAgain = await copyMemo(session, 'sess-fork')
   check(copyAgain.copied === false, '分叉复制幂等')
 
-  writeFileSync(join(memoRoot(), session + '.json'), '{ not json', 'utf8')
-  const broken = await readMemo(session)
-  check(broken.groups.length === 0, '坏文件按空文档读取')
+  // 主文件坏掉但备份可用：读回备份、标记读取状态，写入前把坏文件原样留档。
+  const sessionFile = join(memoRoot(), session + '.json')
+  const beforeCorrupt = await readMemo(session)
+  writeFileSync(sessionFile, '{ not json', 'utf8')
+  const brokenState = await readMemoState(session)
+  check(brokenState.ok === false && brokenState.backup === true, '坏文件改用备份并标记读取状态')
+  check(brokenState.doc.groups.length === beforeCorrupt.groups.length, '备份内容完整读回')
   const recovered = await addMemoItems(session, { turn: 2, prompt: '第二轮', items: [{ text: '恢复后仍可写入' }] })
   check(recovered.added === 1, '坏文件之后仍可写入')
+  check(readdirSync(memoRoot()).some((name) => name.startsWith(session + '.json.corrupt-')), '坏文件原样留档')
 
   const counts = countMemo(recovered.doc)
   check(counts.total === recovered.total, '计数与工具结果一致')
+
+  // 每次成功写入前保留上一份；备份不包含本次新写入的内容。
+  await addMemoItems('sess-backup', { turn: 1, prompt: 'p1', items: [{ text: '第一条备份数据' }] })
+  await addMemoItems('sess-backup', { turn: 1, prompt: 'p1', items: [{ text: '第二条备份数据' }] })
+  const backupDoc = JSON.parse(readFileSync(join(memoRoot(), 'sess-backup.json.bak'), 'utf8'))
+  const backupTexts = backupDoc.groups[0].items.map((item) => item.text)
+  check(backupTexts.includes('第一条备份数据'), '写入前保留上一份备份')
+  check(backupTexts.every((text) => text !== '第二条备份数据'), '备份是上一版而不是当前版')
+
+  // 并发写入串行化：两个批次都不丢。
+  await Promise.all([
+    addMemoItems('sess-concurrent', { turn: 1, prompt: 'p', items: [{ text: '并发批次 A' }] }),
+    addMemoItems('sess-concurrent', { turn: 1, prompt: 'p', items: [{ text: '并发批次 B' }] }),
+  ])
+  const concurrentTexts = (await readMemo('sess-concurrent')).groups[0].items.map((item) => item.text)
+  check(concurrentTexts.includes('并发批次 A') && concurrentTexts.includes('并发批次 B'), '并发写入不互相覆盖')
+
+  // 主文件缺失但备份还在：用备份显示，写入后主文件恢复且旧条目不丢。
+  await addMemoItems('sess-missing', { turn: 1, prompt: 'p', items: [{ text: '缺失前的数据' }] })
+  await addMemoItems('sess-missing', { turn: 1, prompt: 'p', items: [{ text: '第二次数据' }] })
+  rmSync(join(memoRoot(), 'sess-missing.json'), { force: true })
+  const missingState = await readMemoState('sess-missing')
+  check(missingState.ok === false && missingState.reason === 'missing' && missingState.backup === true, '主文件缺失时改用备份')
+  const missingRestore = await addMemoItems('sess-missing', { turn: 2, prompt: 'p', items: [{ text: '恢复后的新条目' }] })
+  const missingTexts = missingRestore.doc.groups.flatMap((group) => group.items.map((item) => item.text))
+  check(missingTexts.includes('缺失前的数据') && missingTexts.includes('恢复后的新条目'), '写入后主文件恢复且旧条目仍在')
+
+  // 空写保护：有数据时拒绝把文档写成空。
+  const emptyRefused = await writeMemo('sess-backup', { groups: [] }).then(() => false, () => true)
+  check(emptyRefused, '拒绝用空文档覆盖已有条目')
+  check((await readMemo('sess-backup')).groups[0].items.length >= 1, '拒绝空写后原数据仍在')
+
+  // 读失败（路径变成目录）时标记不可读并拒绝写入，绝不覆盖。
+  await addMemoItems('sess-unreadable', { turn: 1, prompt: 'p', items: [{ text: '读失败前的数据' }] })
+  const unreadableFile = join(memoRoot(), 'sess-unreadable.json')
+  rmSync(unreadableFile, { force: true })
+  rmSync(unreadableFile + '.bak', { force: true })
+  mkdirSync(unreadableFile, { recursive: true })
+  const unreadableState = await readMemoState('sess-unreadable')
+  check(unreadableState.ok === false && unreadableState.reason === 'read', '读失败被标记为不可读')
+  const unreadableWrite = await addMemoItems('sess-unreadable', { turn: 2, prompt: 'p', items: [{ text: '不该写进去' }] }).then(() => false, () => true)
+  check(unreadableWrite, '读失败时拒绝写入')
+  check(existsSync(unreadableFile), '读失败后原路径仍在')
+  rmSync(unreadableFile, { recursive: true, force: true })
+
+  // 坏文件且没有备份：标记损坏，写入时先留档再继续，不直接覆盖。
+  writeFileSync(join(memoRoot(), 'sess-corrupt-nobackup.json'), '{ not json', 'utf8')
+  const noBackupState = await readMemoState('sess-corrupt-nobackup')
+  check(noBackupState.ok === false && noBackupState.reason === 'parse' && noBackupState.backup === false, '坏文件且无备份时标记损坏')
+  const afterNoBackup = await addMemoItems('sess-corrupt-nobackup', { turn: 1, prompt: 'p', items: [{ text: '坏文件后的新条目' }] })
+  check(afterNoBackup.added === 1, '无备份的坏文件仍可继续写入')
+  check(readdirSync(memoRoot()).some((name) => name.startsWith('sess-corrupt-nobackup.json.corrupt-')), '无备份的坏文件也原样留档')
 
   const traversal = await readMemo('../escape')
   check(traversal.groups.length === 0, '非法会话标识读取为空')
