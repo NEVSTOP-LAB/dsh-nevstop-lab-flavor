@@ -862,7 +862,7 @@ try {
     prompt: 'p',
     items: [{ text: '备份 profile 并导出配置，升级后刷新页面' }],
   })
-  await toggleMemoNode('sess-soft-state', softFirst.doc.groups[0].items[0].id)
+  await updateMemoItems('sess-soft-state', { items: [{ id: softFirst.doc.groups[0].items[0].id, reason: 'obsolete' }] })
   await addMemoItems('sess-soft-state', {
     turn: 1,
     prompt: 'p',
@@ -870,7 +870,24 @@ try {
   })
   const softItems = (await readMemo('sess-soft-state')).groups[0].items
   check(softItems.length === 1 && softItems[0].children[0].done === true, '换措辞吸收时保留勾选状态')
-  check(softItems[0].children[0].closeReason === 'user', '吸收时保留关闭来源')
+  check(softItems[0].children[0].closeReason === 'agent-obsolete', '吸收时传递原来的关闭来源')
+
+  // 同一个父项追加子任务时，已勾选子项的来源也要跟着改写后的条目走。
+  const parentSeed = await addMemoItems('sess-parent-state', {
+    turn: 1,
+    prompt: 'p',
+    items: [{ text: '还没做的', children: ['补齐 CHANGELOG'] }],
+  })
+  const parentSeedChild = parentSeed.doc.groups[0].items[0].children[0]
+  await updateMemoItems('sess-parent-state', { items: [{ id: parentSeedChild.id, reason: 'obsolete' }] })
+  const parentNext = await addMemoItems('sess-parent-state', {
+    turn: 1,
+    prompt: 'p',
+    items: [{ text: '还没做的', children: ['补齐 CHANGELOG', '更新 README'] }],
+  })
+  const parentNextItem = parentNext.doc.groups[0].items[0]
+  check(parentNextItem.children.length === 2, '同父项追加子任务')
+  check(parentNextItem.children[0].closeReason === 'agent-obsolete', '同父项改写保留关闭来源')
 
   const sameLeaf = await addMemoItems('sess-same-leaf', {
     turn: 1,
@@ -912,6 +929,7 @@ try {
   const stateAfter = (await readMemo('sess-state')).groups[0].items[0]
   check(stateAfter.id === stateItem.id, '替换时保留条目 id')
   check(stateAfter.done === true, '替换时保留勾选状态')
+  check(stateAfter.closeReason === 'user', '替换时保留关闭来源')
   check(stateAfter.callout === 'WARNING', '替换时保留 callout 类型')
   check(stateAfter.text === longerText, '替换成信息更全的写法')
 
@@ -1210,6 +1228,12 @@ try {
     opExec,
   ).then(() => false, () => true)
   check(badDone, '非布尔 done 被拒绝')
+
+  const tooMany = await operationTool.execute(
+    { operations: Array.from({ length: 21 }, () => ({ op: 'read' })) },
+    opExec,
+  ).then(() => false, () => true)
+  check(tooMany, '超过 20 个操作整批拒绝')
 
   const orderDoc = {
     version: 1,
