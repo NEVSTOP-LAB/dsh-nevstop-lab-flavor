@@ -13,7 +13,7 @@
  */
 
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { BrowserMissingError, resolveBrowser } from './browser.mjs'
@@ -27,6 +27,55 @@ const DEFAULTS = {
 
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 const RENDER_TIMEOUT_MS = 120_000
+/** 浏览器启动器会先返回、截图稍后才落盘：等文件出现的最长时间。 */
+const SCREENSHOT_WAIT_MS = 15_000
+
+/** 阻塞等待文件出现（Windows 上 Edge 的启动器不等截图写完）。 */
+function waitForFile(file, timeoutMs) {
+  const started = Date.now()
+  const sleeper = new Int32Array(new SharedArrayBuffer(4))
+  while (!existsSync(file)) {
+    if (Date.now() - started >= timeoutMs) return false
+    Atomics.wait(sleeper, 0, 0, 200)
+  }
+  return true
+}
+
+/** 删除临时目录：浏览器后台进程可能还占着 profile，重试几次；仍失败时保留现场并提示。 */
+function removeTempDir(dir, attempts = 30) {
+  const sleeper = new Int32Array(new SharedArrayBuffer(4))
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    try {
+      rmSync(dir, { recursive: true, force: true })
+      return true
+    } catch {
+      Atomics.wait(sleeper, 0, 0, 500)
+    }
+  }
+  console.log(`临时目录未能清理，可手动删除：${displayPath(dir)}`)
+  return false
+}
+
+/** 清掉上次渲染遗留的临时目录：浏览器退出慢时它们会留在输出目录里。 */
+function pruneStaleTempDirs(outDir) {
+  let names
+  try {
+    names = readdirSync(outDir)
+  } catch {
+    return
+  }
+  const cutoff = Date.now() - 10 * 60 * 1000
+  for (const name of names) {
+    if (!name.startsWith('.hero-render-')) continue
+    const dir = join(outDir, name)
+    try {
+      if (statSync(dir).mtimeMs > cutoff) continue
+    } catch {
+      continue
+    }
+    removeTempDir(dir, 1)
+  }
+}
 
 class UsageError extends Error {}
 
@@ -128,6 +177,7 @@ function render(options) {
   // 临时目录放在输出目录里：路径显式，且与输出同盘，不依赖 TMP / TEMP 环境变量。
   const outDir = dirname(out)
   mkdirSync(outDir, { recursive: true })
+  pruneStaleTempDirs(outDir)
   const tempDir = join(outDir, `.hero-render-${process.pid}-${Date.now()}`)
   const screenshot = join(tempDir, 'screenshot.png')
   const profile = join(tempDir, 'profile')
@@ -166,7 +216,8 @@ function render(options) {
     if (result.signal) {
       throw new Error(`浏览器被信号 ${result.signal} 终止。\n浏览器：${browser}`)
     }
-    if (!existsSync(screenshot)) {
+    // 启动器已经退出时截图可能还在写：等到文件出现或超时再判定失败。
+    if (!waitForFile(screenshot, SCREENSHOT_WAIT_MS)) {
       const detail = [stderr, stdout].filter((line) => line !== '').join('\n')
       throw new Error(
         `浏览器没有生成截图（退出码 ${result.status}）。\n浏览器：${browser}${detail === '' ? '' : `\n输出：\n${detail}`}`,
@@ -194,7 +245,7 @@ function render(options) {
     const kilobytes = Math.max(1, Math.round(statSync(out).size / 1024))
     console.log(`hero written: ${displayPath(out)} (${actual.width}x${actual.height}, ${kilobytes} KB)`)
   } finally {
-    rmSync(tempDir, { recursive: true, force: true })
+    removeTempDir(tempDir)
   }
 }
 
