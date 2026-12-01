@@ -21,7 +21,7 @@
 | <img src="assets/icons/balance.svg" width="20" height="20" alt=""> **[余额圆环](docs/features/balance-ring.md)**：在输入框右侧显示余额或用量，随时知道还能用多少。 |
 | <img src="assets/icons/machine.svg" width="20" height="20" alt=""> **[本机标识](docs/features/machine-badge.md)**：侧栏底部显示本机名称、profile 与 CPU/内存占用，远程时一眼分辨机器。 |
 | <img src="assets/icons/queue.svg" width="20" height="20" alt=""> **[排队消息默认展开](docs/features/queue-dock.md)**：排队发送的消息面板默认展开，之后手动展开或收起。 |
-| <img src="assets/icons/memo.svg" width="20" height="20" alt=""> **[备忘录](docs/features/memo.md)**：按轮次记录 Agent 的提醒与待办，只摘原文、可跳到聊天原句，可勾选完成，标题栏显示「备忘 2/7」。 |
+| <img src="assets/icons/memo.svg" width="20" height="20" alt=""> **[备忘录](docs/features/memo.md)**：按轮次记录 Agent 的提醒与待办，只摘原文、可跳到聊天原句，可勾选完成；默认关闭，子代理记录单独折叠。 |
 
 设置入口：**设置 → NEVSTOP-LAB**。发送按钮的外观与快捷键提示跟随「编写器键位」开关，不单独占开关。
 

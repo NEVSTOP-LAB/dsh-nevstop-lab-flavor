@@ -7,7 +7,9 @@
  */
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { addMemoItems, captureSignature, copyMemo, countMemo, dedupeMemoItems, emptyMemo, flattenMemoItems, openMemoItems, readExtractLog, readMemo, readMemoState, reorderMemoGroup, subagentMemoLabel, toggleMemoNode, updateMemoItems, writeMemo, memoRoot } from '../../lib/memo/store.js'
+import { addMemoItems, captureSignature, closeMemoItemsByIds, confirmResolvedItems, confirmStoredMemo, copyMemo, countMemo, dedupeMemoItems, emptyMemo, flattenMemoItems, hasMemoData, openMemoItems, readExtractLog, readMemo, readMemoState, reorderMemoGroup, subagentMemoLabel, toggleMemoNode, updateMemoItems, writeMemo, memoRoot } from '../../lib/memo/store.js'
+import { normalizeConfig } from '../../lib/config.js'
+import { judgeSemanticRemovals, olderDropIds, parseSemanticResult, semanticInput } from '../../lib/memo/semantic.js'
 import { memoCaptureTargetOf, orderByReply, shouldLogReviewMissing } from '../../lib/memo/index.js'
 import { extractCallouts } from '../../lib/memo/callouts.js'
 import { parseExtraction } from '../../lib/memo/extract.js'
@@ -19,7 +21,7 @@ import { supersedesMemoText } from '../../lib/memo/merge.js'
 import { collectText } from '../../lib/memo/extract.js'
 import { orderByAppearance } from '../../lib/memo/extract.js'
 import { extractOpenItems } from '../../lib/memo/openitems.js'
-import { mergeMemoItems } from '../../lib/memo/merge.js'
+import { isTableRowMemo, mergeMemoItems } from '../../lib/memo/merge.js'
 import { assistantPlanSentence, stripAssistantPlans } from '../../lib/memo/plans.js'
 import { createMemoOperationTool } from '../../lib/memo/tool.js'
 
@@ -367,6 +369,10 @@ try {
   check(MEMO_DEFAULT_PROMPT.includes('宿主会丢弃定位不到原文的条目'), '提取指令说明定位不到会被丢弃')
   check(MEMO_DEFAULT_PROMPT.includes('直接摘用回复里那句提问或结论本身'), '提取指令要求原样摘用用户决定句')
   check(MEMO_DEFAULT_PROMPT.includes('先问「谁来做」'), '提取指令要求先判断「谁来做」')
+  check(MEMO_DEFAULT_PROMPT.includes('用户是否需要做点什么或回答'), '提取指令要求只收用户要动手的事')
+  check(MEMO_DEFAULT_PROMPT.includes('不收对已做改动的说明与状态播报'), '提取指令排除陈述与状态播报')
+  check(MEMO_DEFAULT_PROMPT.includes('实现内部的上限'), '提取指令排除实现细节的上限')
+  check(MEMO_DEFAULT_PROMPT.includes('表格、统计与分类结果不收'), '提取指令排除表格与分类结果')
   check(MEMO_DEFAULT_PROMPT.includes('不整理：两条原文不合并成一条'), '提取指令禁止整理与合并')
   check(!MEMO_DEFAULT_PROMPT.includes('resolved'), '提取指令不再输出 resolved')
   check(!MEMO_DEFAULT_PROMPT.includes('duplicates'), '提取指令不再输出 duplicates')
@@ -617,6 +623,143 @@ try {
   const subLeafAfter = supersededByMain.doc.groups[1].items[0].children[0]
   check(subLeafAfter.done === false, '子代理叶子不参与跨轮取代、仍保持未完成')
 
+  // 子代理子树内部照常回收：同一个 reviewer 多轮重复的同一条发现只留最新一条。
+  const reviewerStored = await writeMemo('sess-subagent-inner', {
+    version: 2,
+    sessionId: 'sess-subagent-inner',
+    groups: [
+      {
+        turn: 1,
+        prompt: '',
+        items: [{ id: 'r1', text: '子代理(reviewer)', done: false, source: 'agent', subagent: true, children: [{ id: 'r1c', text: '文档第 3 节的默认值写错了', done: false, source: 'agent', children: [] }] }],
+      },
+      {
+        turn: 2,
+        prompt: '',
+        items: [{ id: 'r2', text: '子代理(reviewer)', done: false, source: 'agent', subagent: true, children: [{ id: 'r2c', text: '文档第 3 节的默认值写错了。', done: false, source: 'agent', children: [] }] }],
+      },
+    ],
+  })
+  const reviewerDedupe = dedupeMemoItems(reviewerStored)
+  check(reviewerDedupe.count === 1, '子代理子树内部执行机械去重')
+  check(reviewerStored.groups[0].items[0].children[0].done === true, '旧发现被标为完成')
+  check(reviewerStored.groups[1].items[0].children[0].done === false, '保留最新一条发现')
+  check(reviewerStored.groups[0].items[0].children[0].closeReason === 'rule-deduped', '子代理去重记规则来源')
+  await writeMemo('sess-subagent-inner', reviewerStored)
+  const reviewerSupersede = await addMemoItems('sess-subagent-inner', {
+    turn: 3,
+    prompt: '第三轮',
+    items: [{ text: '文档第 3 节的默认值写错了（第 3 轮复核仍未改）' }],
+    parentText: '子代理(reviewer)',
+  })
+  check(reviewerSupersede.superseded === 1, '子代理新写法取代它自己名下的旧发现')
+
+  // 计数拆分：主会话待办与子代理记录分开，标题栏与「勾完最后一条」只看主待办。
+  const splitDoc = await writeMemo('sess-count-split', {
+    version: 2,
+    sessionId: 'sess-count-split',
+    groups: [
+      {
+        turn: 1,
+        prompt: '',
+        items: [
+          { id: 'c1', text: '主会话待办', done: false, source: 'agent', children: [] },
+          { id: 'c2', text: '子代理(reviewer)', done: false, source: 'agent', subagent: true, children: [{ id: 'c2c', text: '子代理记录', done: false, source: 'agent', children: [] }] },
+        ],
+      },
+    ],
+  })
+  const splitCounts = countMemo(splitDoc)
+  check(splitCounts.total === 1 && splitCounts.unfinished === 1, '主计数只数主会话叶子')
+  check(splitCounts.subagentTotal === 1 && splitCounts.subagentUnfinished === 1, '子代理记录单独计数')
+  check(splitCounts.done === false, '子代理记录不影响主会话完成判定')
+  check(await hasMemoData(), '备忘目录有数据时 hasMemoData 为真')
+  check(normalizeConfig({}).features.memo === false, '新装默认关闭备忘录')
+  check(normalizeConfig({ features: { memo: true } }).features.memo === true, '显式开启后保持开启')
+  await writeMemo('sess-sub-only', {
+    groups: [{ turn: 1, prompt: '', items: [{ text: '子代理(reviewer)', subagent: true, children: [{ text: '只有子代理记录' }] }] }],
+  })
+  const subOnlyRefused = await writeMemo('sess-sub-only', { groups: [] }).then(() => false, () => true)
+  check(subOnlyRefused, '只有子代理记录时也拒绝空写')
+
+  // 已修复确认：回复同一行点到条目原文且写明已修复，由宿主直接勾掉。
+  await addMemoItems('sess-confirm', {
+    turn: 1,
+    prompt: '第一轮',
+    items: [
+      { text: '补齐迁移说明', quote: '补齐迁移说明' },
+      { text: '更新 README 的默认值表', quote: '更新 README 的默认值表' },
+    ],
+  })
+  const confirmMain = await confirmStoredMemo('sess-confirm', {
+    reply: '本轮处理结果：\n- 补齐迁移说明：已修复并验证通过\n- 更新 README 的默认值表：尚未修复',
+    scope: '',
+  })
+  check(confirmMain.count === 1, '只勾同一行写明已修复的那条')
+  const confirmedDoc = await readMemo('sess-confirm')
+  const confirmedLeaf = flattenMemoItems(confirmedDoc).find((row) => row.text === '补齐迁移说明')
+  check(confirmedLeaf !== undefined && confirmedLeaf.done === true && confirmedLeaf.closeReason === 'rule-confirmed', '记下 rule-confirmed 关闭来源')
+  const negatedLeaf = flattenMemoItems(confirmedDoc).find((row) => row.text === '更新 README 的默认值表')
+  check(negatedLeaf !== undefined && negatedLeaf.done === false, '否定写法不勾选')
+  await addMemoItems('sess-confirm', { turn: 1, prompt: '第一轮', items: [{ text: '子代理自己的活', quote: '子代理自己的活' }], parentText: '子代理(reviewer)' })
+  const confirmOutside = await confirmStoredMemo('sess-confirm', { reply: '子代理自己的活：已修复', scope: '' })
+  check(confirmOutside.count === 0, '主会话确认不动子代理记录')
+  const confirmInside = await confirmStoredMemo('sess-confirm', { reply: '子代理自己的活：已修复', scope: '子代理(reviewer)' })
+  check(confirmInside.count === 1, '子代理回复能确认它自己名下的条目')
+  const confirmDirect = confirmResolvedItems(splitDoc, { reply: '主会话待办：已处理', scope: '' })
+  check(confirmDirect.count === 1 && splitDoc.groups[0].items[0].done === true, '纯函数版本就地修改文档')
+
+  // 语义判重：模型输出解析、输入格式、只勾更早轮次的 id。
+  const semanticParsed = parseSemanticResult('```json\n{"drop":[{"id":"m_a","reason":"obsolete"},{"id":"m_b","reason":"unknown"},{"id":""}]}\n```')
+  check(semanticParsed.failure === '' && semanticParsed.drop.length === 2, '解析语义判重结果')
+  check(semanticParsed.drop[0].reason === 'obsolete' && semanticParsed.drop[1].reason === 'duplicate', '未知 reason 按 duplicate 处理')
+  check(parseSemanticResult('没有 JSON').failure === 'no json', '没有 JSON 时报告失败')
+  const semanticLines = semanticInput([{ id: 'm_a', turn: 1, text: '第一行\n第二行' }, { id: 'm_b', turn: 2, text: 'b' }])
+  check(semanticLines.startsWith('1 | m_a | 第一行 第二行'), '语义判重输入按轮次与 id 组装')
+  const olderIds = olderDropIds(
+    [{ id: 'm_old', turn: 2, text: '旧' }, { id: 'm_new', turn: 3, text: '新' }],
+    [{ id: 'm_old', reason: 'duplicate' }, { id: 'm_new', reason: 'duplicate' }, { id: 'm_missing', reason: 'duplicate' }],
+    3,
+  )
+  check(olderIds.length === 1 && olderIds[0] === 'm_old', '语义判重只勾早于本轮的条目')
+
+  await writeMemo('sess-semantic', {
+    groups: [
+      { turn: 2, prompt: '', items: [{ id: 'm_old', text: '重启 DSH 后再测', done: false, source: 'agent', children: [] }] },
+      { turn: 3, prompt: '', items: [{ id: 'm_new', text: '重启 DSH 后测面板折叠', done: false, source: 'agent', children: [] }] },
+    ],
+  })
+  const closedSemantic = await closeMemoItemsByIds('sess-semantic', ['m_old'])
+  check(closedSemantic.count === 1, '按 id 勾选命中叶子')
+  const semanticAfter = flattenMemoItems(await readMemo('sess-semantic'))
+  const closedOld = semanticAfter.find((row) => row.id === 'm_old')
+  const keptNew = semanticAfter.find((row) => row.id === 'm_new')
+  check(closedOld !== undefined && closedOld.done === true && closedOld.closeReason === 'rule-semantic', '语义勾选记 rule-semantic 来源')
+  check(keptNew !== undefined && keptNew.done === false, '本轮新条目保持未完成')
+  check(normalizeConfig({}).memo.semanticDedupe === true, '语义判重默认开启')
+  check(normalizeConfig({ memo: { semanticDedupe: false } }).memo.semanticDedupe === false, '显式关闭语义判重后保持关闭')
+
+  // 语义判重调用：用假的模型流验证请求参数与结果解析，不联网。
+  let semanticCall = null
+  const semanticFakeLlm = {
+    stream(options) {
+      semanticCall = options
+      return (async function* () {
+        yield { type: 'text-delta', text: '{"drop":[{"id":"m_old","reason":"obsolete"}]}' }
+        yield { type: 'finish', reason: { kind: 'stop' } }
+      })()
+    },
+  }
+  const judged = await judgeSemanticRemovals({
+    llm: semanticFakeLlm,
+    selection: { provider: 'p', model: 'm' },
+    sessionId: 'sess-semantic',
+    items: [{ id: 'm_old', turn: 2, text: '旧条目' }, { id: 'm_new', turn: 3, text: '新条目' }],
+  })
+  check(judged.failure === '' && judged.drop.length === 1 && judged.drop[0].id === 'm_old', '语义判重解析模型结果')
+  check(semanticCall !== null && String(semanticCall.system).includes('备忘录整理器'), '语义判重使用专用指令')
+  check(semanticCall !== null && semanticCall.maxTokens === 800, '语义判重限制输出长度')
+
   // 0.17.15 写入的子代理父节点没有结构标记：读回时按标题与子节点推断，旧数据同样受保护。
   const legacySubagentDoc = {
     version: 2,
@@ -801,6 +944,21 @@ try {
   check(merged.length === 2, '同一句的重复补充被合并')
   check(merged[0].text === '备份后再升级' && merged[1].text === '回归 check 脚本', '模型条目优先且保持顺序')
   check(mergeMemoItems([], [{ text: 'a' }, { text: 'b' }], 1).length === 1, '合并受上限约束')
+
+  const linkOnly = mergeMemoItems(
+    [
+      { text: 'https://github.com/NEVSTOP-LAB/dsh-nevstop-lab-flavor/pull/50' },
+      { text: '[PR](https://github.com/NEVSTOP-LAB/dsh-nevstop-lab-flavor/pull/50)' },
+      { text: '见 https://github.com/NEVSTOP-LAB/dsh-nevstop-lab-flavor/pull/50' },
+    ],
+    [{ text: 'https://example.com/only-link' }],
+  )
+  check(linkOnly.length === 1 && linkOnly[0].text.startsWith('见'), '只有链接的条目不收录')
+  check(mergeMemoItems([], [{ text: 'https://example.com/parent', children: ['仍要保留的子任务'] }]).length === 1, '带子任务的链接条目保留')
+  check(isTableRowMemo('| 点侧栏电源按钮 → 重启 DSH | 需重启加载新代码 |'), '识别 Markdown 表格行')
+  check(!isTableRowMemo('shell 里的 a | b 是管道符'), '普通句子不算表格行')
+  const tableRows = mergeMemoItems([{ text: '| 点重启 | 需要重启 |' }, { text: '点重启后核对版本' }], [])
+  check(tableRows.length === 1 && tableRows[0].text === '点重启后核对版本', '表格行不收录')
 
   const paraphrasedPair = mergeMemoItems(
     [{ text: 'job 的 run.jsonl 现在是历史快照，不是运行中的实时事件流；要直播需接 /run/<id>/events' }],
@@ -1238,8 +1396,16 @@ try {
     { agent: { session: { id: 'sess-sub-open', seq: 0, snapshotEvents: () => [] } } },
   )
   const subOpenRow = subOpenRun.open.find((item) => item.text === '子代理自己的活')
-  check(subOpenRow !== undefined && subOpenRow.subagent === true, '未完成清单标出子代理归属')
-  check(operationTool.output.render({}, subOpenRun)[0].text.includes('[子代理]'), '渲染带子代理前缀')
+  check(subOpenRow === undefined, '未完成清单不混入子代理记录')
+  check(subOpenRun.openTotal === 1, '主计数不算子代理记录')
+  check(subOpenRun.subagentOpenTotal === 1, '子代理记录单独计数')
+  const subOpenRender = operationTool.output.render({}, subOpenRun)[0].text
+  check(subOpenRender.includes('子代理记录 1 条'), '渲染说明子代理记录未计入计数')
+  check(subOpenRender.includes('(m_'), '主待办每行带 id')
+  check(subOpenRender.includes('[第 1 轮]'), '主待办按轮分组显示')
+  const subOpenRows = subOpenRun.results.find((item) => item.op === 'read').rows
+  check(subOpenRows.some((row) => row.subagent === true && row.text === '子代理自己的活'), 'read 明细标出子代理归属')
+  check(subOpenRender.includes('[子代理] (m_'), '渲染明细带子代理前缀')
 
   // 整批校验前移：合法操作后跟一个非法操作时，前一条也不能落库。
   const atomicRejected = await operationTool.execute(
