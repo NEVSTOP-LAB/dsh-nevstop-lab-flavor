@@ -1,0 +1,77 @@
+{
+  "object": "list",
+  "data": [
+    {
+      "id": "m-free",
+      "cost": {
+        "text": {
+          "input": { "price": 0, "cache": { "read": 0 } },
+          "output": { "price": 0 }
+        }
+      }
+    },
+    {
+      "id": "m-ttl",
+      "cost": {
+        "text": {
+          "input": { "price": 0.2, "cache": { "read": 0.02, "write": { "30m": 0.25, "12h": 0.5 } } },
+          "output": { "price": 1.2 }
+        }
+      }
+    },
+    {
+      "id": "m-peak",
+      "cost": {
+        "text": {
+          "input": { "price": 0.15, "cache": { "read": 0.003 } },
+          "output": { "price": 0.6 }
+        },
+        "multipliers": [
+          {
+            "when": {
+              "utc_days": { "in": ["mon", "tue", "wed", "thu", "fri"] },
+              "any": [
+                {
+                  "all": [
+                    { "utc_hours": { "gte": "01:00" } },
+                    { "utc_hours": { "lt": "04:00" } }
+                  ]
+                },
+                {
+                  "all": [
+                    { "utc_hours": { "gte": "06:00" } },
+                    { "utc_hours": { "lt": "10:00" } }
+                  ]
+                }
+              ]
+            },
+            "factor": 2
+          }
+        ]
+      }
+    },
+    {
+      "id": "m-batch",
+      "cost": {
+        "text": {
+          "input": { "price": 10, "cache": { "read": 1, "write": 12.5 } },
+          "output": { "price": 50 }
+        },
+        "multipliers": [{ "when": { "batch": { "equals": true } }, "factor": { "text": 0.5 } }]
+      }
+    },
+    {
+      "id": "m-go",
+      "cost": {
+        "text": {
+          "input": { "price": 0.3, "cache": { "read": 0.06 } },
+          "output": { "price": 1.2 }
+        }
+      },
+      "go": {
+        "monthly_usage": { "go": 100, "go-plus": 200, "go-teams": 105 },
+        "training": false
+      }
+    }
+  ]
+}

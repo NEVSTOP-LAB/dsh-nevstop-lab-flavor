@@ -13,7 +13,7 @@
 
 | 功能 |
 |---|
-| <img src="assets/icons/provider.svg" width="20" height="20" alt=""> **[模型供应商前缀](docs/features/provider-label.md)**：在模型名旁标出供应商，同名模型不会选错。 |
+| <img src="assets/icons/provider.svg" width="20" height="20" alt=""> **[模型供应商前缀](docs/features/provider-label.md)**：在模型名旁标出供应商，菜单行标出相对参考模型的价格倍数（Go 按套餐折算），完整单价看悬停。 |
 | <img src="assets/icons/keys.svg" width="20" height="20" alt=""> **[编写器键位](docs/features/composer-keys.md)**：自定义每个键是换行、排队还是插话，发送手感贴合个人习惯。 |
 | <img src="assets/icons/sidebar.svg" width="20" height="20" alt=""> **[侧边栏面板图标](docs/features/sidebar-panels.md)**：侧栏顶部只留一排图标，把纵向空间让给会话列表。 |
 | <img src="assets/icons/sessions.svg" width="20" height="20" alt=""> **[活跃会话区](docs/features/active-sessions.md)**：「工作区」上方列出最近活跃的会话；Dashboard 按钮打开多会话同屏预览。 |
