@@ -7,10 +7,10 @@
  */
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { addMemoItems, captureSignature, closeMemoItemsByIds, confirmResolvedItems, confirmStoredMemo, copyMemo, countMemo, dedupeMemoItems, emptyMemo, flattenMemoItems, hasMemoData, openMemoItems, readExtractLog, readMemo, readMemoState, reorderMemoGroup, subagentMemoLabel, toggleMemoNode, updateMemoItems, writeMemo, memoRoot } from '../../lib/memo/store.js'
+import { addMemoItems, captureSignature, closeMemoItemsByIds, confirmResolvedItems, confirmStoredMemo, copyMemo, countMemo, dedupeMemoItems, emptyMemo, flattenMemoItems, hasMemoData, openMemoItems, readExtractLog, readMemo, readMemoState, reorderMemoGroup, toggleMemoNode, updateMemoItems, visibleMemo, writeMemo, memoRoot } from '../../lib/memo/store.js'
 import { normalizeConfig } from '../../lib/config.js'
 import { judgeSemanticRemovals, olderDropIds, parseSemanticResult, semanticInput } from '../../lib/memo/semantic.js'
-import { memoCaptureTargetOf, orderByReply, shouldLogReviewMissing } from '../../lib/memo/index.js'
+import { memoPromptText, orderByReply, shouldLogReviewMissing } from '../../lib/memo/index.js'
 import { extractCallouts } from '../../lib/memo/callouts.js'
 import { parseExtraction } from '../../lib/memo/extract.js'
 import { anchorQuotes, enforceVerbatim, extractReminders, extractionInput, locateQuote, memoQuoteKey, parseExtractionResult } from '../../lib/memo/extract.js'
@@ -515,71 +515,10 @@ try {
   check(captureSignature(4, 'x'.repeat(60)) !== captureSignature(4, 'y'.repeat(60)), '回复不同则签名不同')
   check(captureSignature(0, 'ab') === '0|2|ab', '签名格式为轮次|长度|前缀')
 
-  // 子代理收录：条目挂在「子代理(<名字>)」节点下，同名节点复用，重复条目跳过。
-  check(subagentMemoLabel('reviewer') === '子代理(reviewer)', '子代理节点标题带名字')
-  check(subagentMemoLabel('reviewer/checker') === '子代理(checker)', '嵌套名字只取最后一段')
-  check(subagentMemoLabel('') === '子代理', '没有名字时标题退回「子代理」')
-  check(subagentMemoLabel('x'.repeat(80)).length === '子代理()'.length + 60, '子代理名字按 60 字截断')
-  await addMemoItems('sess-sub', { turn: 1, prompt: '主会话', items: [{ text: '旧的待办条目' }] })
-  const subFirst = await addMemoItems('sess-sub', {
-    turn: 2,
-    prompt: '主会话第二轮',
-    items: [{ text: '审查项一' }, { text: '审查项二', children: ['子检查'] }],
-    parentText: '子代理(reviewer)',
-  })
-  const subGroup = subFirst.doc.groups[1]
-  const subParent = subGroup.items.find((node) => node.text === '子代理(reviewer)')
-  check(subParent !== undefined && subParent.children.length === 2, '子代理条目包成一个父节点')
-  check(subParent !== undefined && subParent.subagent === true, '子代理父节点带结构性标记')
-  const subReread = await readMemo('sess-sub')
-  const rereadParent = subReread.groups[1].items.find((node) => node.text === '子代理(reviewer)')
-  check(rereadParent !== undefined && rereadParent.subagent === true, '结构性标记写入文件并在重读后保留')
-  check(subParent !== undefined && subParent.children[1].children.length === 1, '子代理条目保留自己的子树')
-  check(flattenMemoItems(subFirst.doc).some((row) => row.text === '审查项一' && row.depth === 1), '子代理条目在面板里比父节点低一层')
-  const subSecond = await addMemoItems('sess-sub', {
-    turn: 2,
-    prompt: '主会话第二轮',
-    items: [{ text: '审查项三' }, { text: '审查项一' }],
-    parentText: '子代理(reviewer)',
-  })
-  const parents = subSecond.doc.groups[1].items.filter((node) => node.text === '子代理(reviewer)')
-  check(parents.length === 1, '同一轮同名子代理复用同一个父节点')
-  check(parents[0].children.map((node) => node.text).join('|') === '审查项一|审查项二|审查项三', '后到的条目追加为子节点且重复的跳过')
-  check(subSecond.added === 1 && subSecond.skipped === 1, '子代理写入的计数只算新增的条目')
-  check(subSecond.superseded === 0, '子代理写入不勾掉主会话的旧条目')
-  const oldLeaf = subSecond.doc.groups[0].items.find((node) => node.text === '旧的待办条目')
-  check(oldLeaf !== undefined && oldLeaf.done === false, '主会话的旧条目保持未完成')
-  check(subSecond.doc.groups[1].items.length === 1, '子代理条目没有平铺到轮次里')
-
-  const assertRouted = memoCaptureTargetOf(
-    { id: 'child-1', header: { id: 'child-1', origin: 'subagent', parentSession: 'root-1' } },
-    { get: (id) => (id === 'child-1' ? { id: 'child-1', session: null } : undefined) },
-    { rootOf: () => ({ id: 'root-1', session: { id: 'root-1', header: { id: 'root-1' } } }), namesOf: () => ({ self: 'reviewer' }) },
-  )
-  check(assertRouted.subagent === true && assertRouted.session.id === 'root-1', '子代理收录归到根会话')
-  check(assertRouted.name === 'reviewer', '子代理名字取自 namesOf')
-  const plainTarget = memoCaptureTargetOf({ id: 'root-1', header: { id: 'root-1' } }, undefined, undefined)
-  check(plainTarget.subagent === false && plainTarget.name === '', '普通会话写自己的文件')
-  const noRoot = memoCaptureTargetOf(
-    { id: 'child-2', header: { id: 'child-2', origin: 'subagent' } },
-    { get: () => undefined },
-    { rootOf: () => ({ id: 'root-1', session: { id: 'root-1' } }), namesOf: () => ({ self: 'x' }) },
-  )
-  check(noRoot.subagent === false, '取不到代理时退回写自己的文件')
-  const childWithDescriptor = {
-    id: 'child-3',
-    header: { id: 'child-3', origin: 'subagent' },
-    seq: 3,
-    snapshotEvents: () => [{ type: 'subagent/descriptor', data: { label: '审查版本号规则' } }],
-  }
-  const fallbackTarget = memoCaptureTargetOf(
-    childWithDescriptor,
-    { get: () => ({ id: 'child-3' }) },
-    { rootOf: () => ({ id: 'root-1', session: { id: 'root-1' } }), namesOf: () => { throw new Error('no resident') } },
-  )
-  check(fallbackTarget.subagent === true && fallbackTarget.name === '审查版本号规则', 'namesOf 不可用时退回会话里的描述')
-  check(captureSignature(3, 'ab', 'reviewer') === '3|2|ab|reviewer', '签名可带归属标记')
-  check(captureSignature(3, 'x'.repeat(60)) !== captureSignature(3, 'x'.repeat(60), 'reviewer'), '不同子代理的相同回复签名不同')
+  // 子代理不参与备忘录：工具对子代理会话不可用，历史子代理节点不再显示。
+  check(memoPromptText({}) !== '', '主会话注入复核提示词')
+  check(memoPromptText({ agent: { session: { header: { origin: 'subagent' } } } }) === '', '子代理不注入复核提示词')
+  check(memoPromptText({ agent: { session: { header: {} } } }) !== '', '无 origin 标记的会话照常注入')
 
   // 子代理子树不参与主会话的机械去重、跨轮取代与自动回收候选。
   const subagentDoc = {
@@ -606,6 +545,8 @@ try {
     ],
   }
   const subagentStored = await writeMemo('sess-subagent-scope', subagentDoc)
+  check(visibleMemo(subagentStored).groups.length === 1, '面板视图隐藏历史子代理独占的轮次')
+  check(subagentStored.groups.length === 2, '数据文件仍保留子代理节点')
   const scopedDedupe = dedupeMemoItems(subagentStored)
   check(scopedDedupe.count === 0, '机械去重跳过子代理子树')
   check(subagentStored.groups[0].items[0].done === false, '主会话条目没有被子代理副本勾掉')
@@ -646,13 +587,6 @@ try {
   check(reviewerStored.groups[1].items[0].children[0].done === false, '保留最新一条发现')
   check(reviewerStored.groups[0].items[0].children[0].closeReason === 'rule-deduped', '子代理去重记规则来源')
   await writeMemo('sess-subagent-inner', reviewerStored)
-  const reviewerSupersede = await addMemoItems('sess-subagent-inner', {
-    turn: 3,
-    prompt: '第三轮',
-    items: [{ text: '文档第 3 节的默认值写错了（第 3 轮复核仍未改）' }],
-    parentText: '子代理(reviewer)',
-  })
-  check(reviewerSupersede.superseded === 1, '子代理新写法取代它自己名下的旧发现')
 
   // 计数拆分：主会话待办与子代理记录分开，标题栏与「勾完最后一条」只看主待办。
   const splitDoc = await writeMemo('sess-count-split', {
@@ -701,11 +635,20 @@ try {
   check(confirmedLeaf !== undefined && confirmedLeaf.done === true && confirmedLeaf.closeReason === 'rule-confirmed', '记下 rule-confirmed 关闭来源')
   const negatedLeaf = flattenMemoItems(confirmedDoc).find((row) => row.text === '更新 README 的默认值表')
   check(negatedLeaf !== undefined && negatedLeaf.done === false, '否定写法不勾选')
-  await addMemoItems('sess-confirm', { turn: 1, prompt: '第一轮', items: [{ text: '子代理自己的活', quote: '子代理自己的活' }], parentText: '子代理(reviewer)' })
-  const confirmOutside = await confirmStoredMemo('sess-confirm', { reply: '子代理自己的活：已修复', scope: '' })
-  check(confirmOutside.count === 0, '主会话确认不动子代理记录')
-  const confirmInside = await confirmStoredMemo('sess-confirm', { reply: '子代理自己的活：已修复', scope: '子代理(reviewer)' })
-  check(confirmInside.count === 1, '子代理回复能确认它自己名下的条目')
+  // 历史子代理记录仍保留自己的作用域：主会话确认不动它，同名作用域可以确认它。
+  await writeMemo('sess-confirm-sub', {
+    version: 2,
+    sessionId: 'sess-confirm-sub',
+    groups: [{
+      turn: 1,
+      prompt: '',
+      items: [{ id: 'm_sub_own', text: '子代理(reviewer)', done: false, source: 'agent', subagent: true, children: [{ id: 'm_sub_leaf', text: '子代理自己的活', quote: '子代理自己的活', done: false, source: 'agent', children: [] }] }],
+    }],
+  })
+  const confirmOutside = await confirmStoredMemo('sess-confirm-sub', { reply: '子代理自己的活：已修复', scope: '' })
+  check(confirmOutside.count === 0, '主会话确认不动历史子代理记录')
+  const confirmInside = await confirmStoredMemo('sess-confirm-sub', { reply: '子代理自己的活：已修复', scope: '子代理(reviewer)' })
+  check(confirmInside.count === 1, '历史子代理记录可被自身作用域确认')
   const confirmDirect = confirmResolvedItems(splitDoc, { reply: '主会话待办：已处理', scope: '' })
   check(confirmDirect.count === 1 && splitDoc.groups[0].items[0].done === true, '纯函数版本就地修改文档')
 
@@ -1388,24 +1331,30 @@ try {
   check(readTree.results[0].rowTotal === 2, 'read 的 rowTotal 含未完成祖先节点')
   check(readTree.openTotal === 1, 'open 仍只数叶子')
 
-  // 未完成清单要标出子代理归属：否则复核时会把子代理的工作记录当成主会话待办。
+  // 子代理不参与备忘录：历史子代理节点不出现在 read 结果里，子代理会话调用工具被拒绝。
   await addMemoItems('sess-sub-open', { turn: 1, prompt: 'p', items: [{ text: '主会话待办' }] })
-  await addMemoItems('sess-sub-open', { turn: 1, prompt: 'p', items: [{ text: '子代理自己的活' }], parentText: '子代理(reviewer)' })
+  const subOpenDoc = await readMemo('sess-sub-open')
+  subOpenDoc.groups[0].items.push({ id: 'm_hist_sub', text: '子代理(reviewer)', done: false, source: 'agent', subagent: true, children: [{ id: 'm_hist_leaf', text: '子代理自己的活', quote: '子代理自己的活', done: false, source: 'agent', children: [] }] })
+  await writeMemo('sess-sub-open', subOpenDoc)
   const subOpenRun = await operationTool.execute(
-    { operations: [{ op: 'read' }] },
+    { operations: [{ op: 'read', includeDone: true }] },
     { agent: { session: { id: 'sess-sub-open', seq: 0, snapshotEvents: () => [] } } },
   )
-  const subOpenRow = subOpenRun.open.find((item) => item.text === '子代理自己的活')
-  check(subOpenRow === undefined, '未完成清单不混入子代理记录')
-  check(subOpenRun.openTotal === 1, '主计数不算子代理记录')
-  check(subOpenRun.subagentOpenTotal === 1, '子代理记录单独计数')
-  const subOpenRender = operationTool.output.render({}, subOpenRun)[0].text
-  check(subOpenRender.includes('子代理记录 1 条'), '渲染说明子代理记录未计入计数')
-  check(subOpenRender.includes('(m_'), '主待办每行带 id')
-  check(subOpenRender.includes('[第 1 轮]'), '主待办按轮分组显示')
   const subOpenRows = subOpenRun.results.find((item) => item.op === 'read').rows
-  check(subOpenRows.some((row) => row.subagent === true && row.text === '子代理自己的活'), 'read 明细标出子代理归属')
-  check(subOpenRender.includes('[子代理] (m_'), '渲染明细带子代理前缀')
+  check(subOpenRows.some((row) => row.text === '主会话待办'), 'read 明细仍显示主会话条目')
+  check(subOpenRows.every((row) => row.text !== '子代理(reviewer)' && row.text !== '子代理自己的活'), 'read 明细不显示历史子代理记录')
+  check(subOpenRun.openTotal === 1, '未完成清单只数主会话条目')
+  check(subOpenRun.subagentOpenTotal === undefined, '工具不再单独报告子代理记录')
+  const subAgentRun = await operationTool.execute(
+    { operations: [{ op: 'read' }] },
+    { agent: { session: { id: 'sess-sub-open', seq: 0, header: { origin: 'subagent' }, snapshotEvents: () => [] } } },
+  ).then(() => false, () => true)
+  check(subAgentRun, '子代理会话调用 memo_operation 被拒绝')
+  const subUpdate = await operationTool.execute(
+    { operations: [{ op: 'update', items: [{ text: '子代理自己的活' }] }] },
+    { agent: { session: { id: 'sess-sub-open', seq: 0, snapshotEvents: () => [] } } },
+  )
+  check(subUpdate.results[0].updated === 0 && subUpdate.results[0].unmatchedTotal === 1, '主会话 update 匹配不到历史子代理条目')
 
   // 整批校验前移：合法操作后跟一个非法操作时，前一条也不能落库。
   const atomicRejected = await operationTool.execute(
