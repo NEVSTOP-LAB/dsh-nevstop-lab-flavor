@@ -9,10 +9,10 @@ on:
   schedule:
     - cron: '17 3 * * 1'
 
-# 0.2.x 每个大版本取一个最新非 alpha 版本；prepare 按 package.json 的 engines.dsh 过滤，
-# 只在下界覆盖到的版本上做装载验证。判定口径与 DSH 一致：includePrerelease。
+# 0.2.x、0.3.x 每个大版本取一个最新非 alpha 版本；prepare 按 package.json 的 engines.dsh 过滤，
+# 只在范围覆盖到的版本上做装载验证。判定口径与 DSH 一致：includePrerelease。
 env:
-  DSH_VERSIONS: 0.2.0-rc.2 0.2.1-rc.5 0.2.2-rc.5
+  DSH_VERSIONS: 0.2.0-rc.2 0.2.1-rc.5 0.2.2-rc.5 0.3.0-rc.1
 
 jobs:
   prepare:
@@ -33,7 +33,7 @@ jobs:
           echo "engines.dsh: $range"
           versions=$(npx -y semver@7 -p -r "$range" $DSH_VERSIONS | sort -V)
           if [ -z "$versions" ]; then
-            echo "engines.dsh 不覆盖任何被测 0.2.x 版本：$DSH_VERSIONS" >&2
+            echo "engines.dsh 不覆盖任何被测版本：$DSH_VERSIONS" >&2
             exit 1
           fi
           echo "versions: $versions"
@@ -158,6 +158,41 @@ jobs:
           '
           specs=$(cat host-peers.txt)
           if [ -n "$specs" ]; then (cd "$DSH_HOME/profiles/compat" && pnpm add $specs); fi
+
+      - name: Link the remaining host packages
+        # pnpm 装进来的 peer 仍可能缺它自己的传递依赖（如 dsh-typert-protocol → dsh-error）：
+        # 把该版本安装树里 profile 尚缺的 @deepseek-ai/* 包补链接，import 才能解析完整依赖面。
+        env:
+          DSH_VERSION: ${{ matrix.dsh }}
+        run: |
+          node -e '
+            const fs = require("fs")
+            const path = require("path")
+            const os = require("os")
+            const npxRoot = path.join(os.homedir(), ".npm", "_npx")
+            const target = path.join(process.env.DSH_HOME, "profiles", "compat", "node_modules", "@deepseek-ai")
+            let tree = null
+            for (const entry of fs.readdirSync(npxRoot, { withFileTypes: true })) {
+              if (!entry.isDirectory()) continue
+              const manifest = path.join(npxRoot, entry.name, "node_modules", "@deepseek-ai", "dsh", "package.json")
+              try {
+                if (JSON.parse(fs.readFileSync(manifest, "utf8")).version === process.env.DSH_VERSION) {
+                  tree = path.join(npxRoot, entry.name, "node_modules", "@deepseek-ai")
+                  break
+                }
+              } catch {}
+            }
+            if (!tree) process.exit(0)
+            fs.mkdirSync(target, { recursive: true })
+            let linked = 0
+            for (const name of fs.readdirSync(tree)) {
+              const destination = path.join(target, name)
+              if (fs.existsSync(destination)) continue
+              fs.symlinkSync(path.join(tree, name), destination, "dir")
+              linked++
+            }
+            console.log("linked host packages:", linked)
+          '
 
       - name: Import the entry from the profile
         run: |
