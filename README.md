@@ -11,17 +11,17 @@
 
 九项默认全部开启，可在设置页逐项关闭。
 
-| 功能 |
-|---|
-| <img src="assets/icons/provider.svg" width="20" height="20" alt=""> **[模型供应商前缀](docs/features/provider-label.md)**：在模型名旁标出供应商，同名模型不会选错。 |
-| <img src="assets/icons/keys.svg" width="20" height="20" alt=""> **[编写器键位](docs/features/composer-keys.md)**：自定义每个键是换行、排队还是插话，发送手感贴合个人习惯。 |
-| <img src="assets/icons/sidebar.svg" width="20" height="20" alt=""> **[侧边栏面板图标](docs/features/sidebar-panels.md)**：侧栏顶部只留一排图标，把纵向空间让给会话列表。 |
-| <img src="assets/icons/sessions.svg" width="20" height="20" alt=""> **[活跃会话区](docs/features/active-sessions.md)**：「工作区」上方列出最近活跃的会话；Dashboard 按钮打开多会话同屏预览。 |
-| <img src="assets/icons/model.svg" width="20" height="20" alt=""> **[新会话默认模型](docs/features/default-model.md)**：新会话固定使用指定模型，不沿用上个会话的选择。 |
-| <img src="assets/icons/balance.svg" width="20" height="20" alt=""> **[余额圆环](docs/features/balance-ring.md)**：在输入框右侧显示余额或用量，随时知道还能用多少。 |
-| <img src="assets/icons/machine.svg" width="20" height="20" alt=""> **[本机标识](docs/features/machine-badge.md)**：侧栏底部显示本机名称、profile 与 CPU/内存占用，远程时一眼分辨机器。 |
-| <img src="assets/icons/queue.svg" width="20" height="20" alt=""> **[排队消息默认展开](docs/features/queue-dock.md)**：排队发送的消息面板默认展开，之后手动展开或收起。 |
-| <img src="assets/icons/memo.svg" width="20" height="20" alt=""> **[备忘录](docs/features/memo.md)**：按轮次记录 Agent 的提醒与待办，只摘原文、可跳到聊天原句，可勾选完成；默认关闭，子代理不参与。 |
+| 功能 | 简述 |
+|---|---|
+| <img src="assets/icons/provider.svg" width="20" height="20" alt=""> **[模型供应商前缀](docs/features/provider-label.md)** | 在模型名旁标出供应商，同名模型不会选错。 |
+| <img src="assets/icons/keys.svg" width="20" height="20" alt=""> **[编写器键位](docs/features/composer-keys.md)** | 自定义每个键是换行、排队还是插话，发送手感贴合个人习惯。 |
+| <img src="assets/icons/sidebar.svg" width="20" height="20" alt=""> **[侧边栏面板图标](docs/features/sidebar-panels.md)** | 侧栏顶部只留一排图标，把纵向空间让给会话列表。 |
+| <img src="assets/icons/sessions.svg" width="20" height="20" alt=""> **[活跃会话区](docs/features/active-sessions.md)** | 「工作区」上方列出最近活跃的会话；Dashboard 按钮打开多会话同屏预览。 |
+| <img src="assets/icons/model.svg" width="20" height="20" alt=""> **[新会话默认模型](docs/features/default-model.md)** | 新会话固定使用指定模型，不沿用上个会话的选择。 |
+| <img src="assets/icons/balance.svg" width="20" height="20" alt=""> **[余额圆环](docs/features/balance-ring.md)** | 在输入框右侧显示余额或用量，随时知道还能用多少。 |
+| <img src="assets/icons/machine.svg" width="20" height="20" alt=""> **[本机标识](docs/features/machine-badge.md)** | 侧栏底部显示本机名称、profile 与 CPU/内存占用，远程时一眼分辨机器。 |
+| <img src="assets/icons/queue.svg" width="20" height="20" alt=""> **[排队消息默认展开](docs/features/queue-dock.md)** | 排队发送的消息面板默认展开，之后手动展开或收起。 |
+| <img src="assets/icons/memo.svg" width="20" height="20" alt=""> **[备忘录](docs/features/memo.md)** | 按轮次记录 Agent 的提醒与待办，只摘原文、可跳到聊天原句，可勾选完成；默认关闭，子代理不参与。 |
 
 设置入口：**设置 → NEVSTOP-LAB**。发送按钮的外观与快捷键提示跟随「编写器键位」开关，不单独占开关。
 
