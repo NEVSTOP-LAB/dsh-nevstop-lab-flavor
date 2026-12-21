@@ -259,6 +259,7 @@ try {
   check(initial.subscriptions.length === 1 && initial.subscriptions[0].route === 'opencode-go' && initial.subscriptions[0].locked === true && initial.subscriptions[0].configured === true, '从现有 opencode-go provider 恢复默认 Key 行')
   const refreshed = await service.refresh({ force: true })
   check(refreshed.configured === true && refreshed.status === 'ready' && refreshed.models.length === 6 && refreshed.error === null, '刷新拉取模型目录并标记 ready（错误：' + String(refreshed.error) + '）')
+  check(refreshed.refreshing === false, '刷新响应返回 refreshing:false，界面不会卡在刷新中')
   check(refreshed.fetchedAt === 1000 && refreshed.appliedAt === 1000, '记录拉取与应用时间')
   check(counts.length === 2 && counts[0].url === OPENCODE_GO_MODELS_URL && counts[1].url === 'https://opencode.ai/zen/go/v1/usage', '刷新同时请求模型接口与用量接口')
   check(counts.every((request) => request.headers.Authorization === 'Bearer key-one'), '两个接口都携带解析到的 Bearer key')
@@ -278,6 +279,7 @@ try {
 
   // ---------- add, update, remove extra keys and route fan-out ----------
   const added = await service.saveKey({ key: 'key-two' })
+  check(added.refreshing === false, '保存 Key 的刷新响应返回 refreshing:false')
   check(host.setCalls.length === 1 && host.setCalls[0].ref === 'OPENCODE_GO_API_KEY_2' && host.refs.get('OPENCODE_GO_API_KEY_2') === 'key-two', '新增 Key 写入 DSH 凭据 refs 而非插件配置')
   check(added.subscriptions.length === 2 && added.subscriptions.some((sub) => sub.route === 'opencode-go-2' && sub.configured === true), '新增订阅出现在状态中')
   check(added.selection?.route === 'opencode-go-2' && added.selection.subscriptionId === 'key-2' && added.selection.fallback === false, '方案 A 在多 Key 中按月余量最高选择第二个订阅')
