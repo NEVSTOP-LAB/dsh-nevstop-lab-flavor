@@ -25,6 +25,7 @@ import {
   handleOpencodeGoRefresh,
   parseOpencodeGoUsage,
 } from '../../lib/opencode-go/index.js'
+import { sameOrigin } from '../../lib/same-origin.js'
 
 const fixture = readFileSync(new URL('./fixtures/models.json', import.meta.url), 'utf8')
 const failures = []
@@ -363,6 +364,12 @@ try {
   check(partialState.status === 'partial' && partialState.error === 'conflict' && partialState.models.length === 6, '配置写入冲突保留已获取价格并报告 partial')
 
   // ---------- HTTP handler guards ----------
+  check(sameOrigin({ headers: { host: '127.0.0.1:62711' } }) === true, 'DSH Desktop 删除 Origin 后的已认证转发请求按同源处理')
+  check(sameOrigin({ headers: { origin: 'dsh-app://app', host: '127.0.0.1:62711' } }) === true, 'Electron 自定义协议来源按本机外壳处理')
+  check(sameOrigin({ headers: { origin: 'https://bridge.example', host: '127.0.0.1:62711', 'x-forwarded-host': 'bridge.example' } }) === true, '反向代理 X-Forwarded-Host 与 Origin 相符时放行')
+  check(sameOrigin({ headers: { origin: 'https://bridge.example', host: '127.0.0.1:62711' } }) === false, 'Origin 与 Host 不同且无转发头时拒绝')
+  check(sameOrigin({ headers: { origin: 'https://evil.example', host: 'local.example' } }) === false, '外部跨站 Origin 仍被拒绝')
+  check(sameOrigin({ headers: { origin: 'not a url', host: 'local.example' } }) === false, '畸形 Origin 被拒绝')
   let routeStatus = 0
   let routeBody = null
   const res = {
