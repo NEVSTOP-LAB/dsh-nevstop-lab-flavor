@@ -1,0 +1,129 @@
+{
+  "object": "list",
+  "data": [
+    {
+      "id": "deepseek-v4.1-flash-fast",
+      "object": "model",
+      "owned_by": "opencode",
+      "name": "DeepSeek V4.1 Flash 1214 Fast",
+      "type": "chat",
+      "family": "deepseek-flash",
+      "modalities": { "input": ["text", "image/png", "image/jpeg"], "output": ["text"] },
+      "capabilities": {
+        "reasoning": { "supported": true, "toggle": true, "effort": ["low", "high", "max"] }
+      },
+      "limit": { "context": 1000000, "output": 384000 },
+      "cost": {
+        "text": {
+          "input": { "price": 0.3, "cache": { "read": 0.006 } },
+          "output": { "price": 1.2 }
+        },
+        "multipliers": [{ "when": { "utc_days": { "in": ["mon"] } }, "factor": 2 }]
+      },
+      "go": { "monthly_usage": { "go": 20, "go-plus": 80, "go-teams": 25 } },
+      "recommended_api": "chat-completions"
+    },
+    {
+      "id": "glm-5.3-fast",
+      "name": "GLM-5.3 Fast",
+      "type": "chat",
+      "family": "glm",
+      "modalities": { "input": ["text"], "output": ["text"] },
+      "capabilities": {
+        "reasoning": { "supported": true, "effort": ["low", "high", "max"] }
+      },
+      "limit": { "context": 1000000, "output": 131072 },
+      "cost": {
+        "text": {
+          "input": { "price": 2.8, "cache": { "read": 0.52 } },
+          "output": { "price": 8.8 }
+        }
+      },
+      "go": { "monthly_usage": { "go": 20, "go-plus": 80, "go-teams": 25 } }
+    },
+    {
+      "id": "claude-haiku-5-5",
+      "name": "Claude Haiku 5.5",
+      "type": "chat",
+      "modalities": { "input": ["text", "image/webp"], "output": ["text"] },
+      "capabilities": {
+        "reasoning": { "supported": true, "toggle": true, "effort": ["low", "medium", "high", "xhigh", "max"] }
+      },
+      "limit": { "context": 1000000, "output": 128000 },
+      "cost": {
+        "text": {
+          "input": { "price": 0.1, "cache": { "read": 0.01, "write": 0.125 } },
+          "output": { "price": 0.5 }
+        }
+      },
+      "go": { "monthly_usage": { "go": 15, "go-plus": 60, "go-teams": 20 } }
+    },
+    {
+      "id": "hy4-flash",
+      "name": "Hy4 flash",
+      "type": "chat",
+      "family": "hy4",
+      "modalities": { "input": ["text", "image/png"], "output": ["text"] },
+      "capabilities": {
+        "reasoning": { "supported": true, "effort": ["none", "high"] }
+      },
+      "limit": { "context": 1048576, "output": 65536 },
+      "cost": {
+        "text": {
+          "input": { "price": 0.07, "cache": { "read": 0.003 } },
+          "output": { "price": 0.281 }
+        }
+      },
+      "go": { "monthly_usage": { "go": 100, "go-plus": 200, "go-teams": 105 } }
+    },
+    {
+      "id": "beam-contributor",
+      "name": "Beam Contributor",
+      "type": "chat",
+      "family": "beam",
+      "modalities": { "input": ["text"], "output": ["text"] },
+      "capabilities": { "reasoning": { "supported": false } },
+      "limit": { "context": 1048576, "output": 131072 },
+      "cost": {
+        "text": {
+          "input": { "price": 0, "cache": { "read": 0 } },
+          "output": { "price": 0 }
+        }
+      },
+      "go": { "monthly_usage": null }
+    },
+    {
+      "id": "iceman-contributor-free",
+      "name": "Iceman Contributor Free",
+      "type": "chat",
+      "modalities": { "input": ["text"], "output": ["text"] },
+      "capabilities": { "reasoning": { "supported": true } },
+      "limit": { "context": 1048576, "output": 131072 },
+      "cost": {
+        "text": {
+          "input": { "price": 0, "cache": { "read": 0 } },
+          "output": { "price": 0 }
+        }
+      },
+      "go": { "monthly_usage": null }
+    },
+    {
+      "id": "beam-contributor",
+      "name": "Duplicate entry",
+      "type": "chat",
+      "cost": { "text": { "input": { "price": 9 }, "output": { "price": 9 } } }
+    },
+    {
+      "id": "text-embedding-3-small",
+      "name": "text-embedding-3-small",
+      "type": "embedding",
+      "cost": { "text": { "input": { "price": 0.02 } } }
+    },
+    {
+      "id": "gemini-decision-1",
+      "name": "Gemini Decision 1",
+      "type": "decision",
+      "cost": { "text": { "input": { "price": 0.1 }, "output": { "price": 0 } } }
+    }
+  ]
+}
