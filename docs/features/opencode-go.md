@@ -50,5 +50,9 @@
 
 - `scripts/opencode-go/verify.mjs`：目录解析、免费判定、价格/额度/推理映射、provider profile 字段、方案 A 排序/平手/兜底/门槛、多 Key 凭据隔离、路由增删、缓存回退、并发去重与同源保护；
 - `scripts/opencode-go/client-smoke.mjs`：免费后缀、设置页 Key 行圆环位置、三环提示、新会话自动切到推荐路由且每个空白会话只生效一次；
+- 真实 Web 界面已验证：设置页刷新按钮、Key 行绿色三环与脱敏占位、添加/删除 Key、模型菜单与输入区免费标记、余额卡片价格/额度/提醒、新建空白会话触发刷新与选路；
+- DSH Desktop 的 `dsh-app://app` 请求由主进程校验 Origin 后删除 Origin/Host/Cookie，并注入桌面会话 Cookie 转发到 Host；写入路由接受无 Origin 的已认证桌面请求，同时拒绝外部 http(s) 跨站 Origin；反向代理按 `X-Forwarded-Host` 校验；
+- Node 默认 250ms Happy Eyeballs 窗口在部分网络下会让 `opencode.ai` 模型请求 `ETIMEDOUT`，Host 服务首次创建时按需把地址尝试窗口提高到 3000ms；
+- 刷新响应必须带 `refreshing:false`，否则客户端会持续显示「刷新中…」并禁用 Key 行与门槛输入；
 - 用量接口只返回各窗口占各自限额的百分比，选路不推断套餐档位或折算订阅成本；模型目录由服务端返回，具体账号/地区的模型可用性仍以实际请求为准；
 - 已保存的 Key 在会话内固定使用，不做中途自动换 Key。
