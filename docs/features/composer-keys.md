@@ -19,6 +19,8 @@ Enter、Ctrl（macOS 上为 Cmd）+ Enter、Shift + Enter、Alt + Enter 四行�
 - Ctrl + Shift + Enter 等组合；
 - 输入框为空且 Agent 正在运行时，Ctrl + Enter 仍是「插话发送全部排队消息」。
 
+占位提示只改写占位区已有文本节点的 `nodeValue`，不删除或替换宿主的 DOM 节点：0.2.x 的占位区是单个文本节点，0.3.x 的占位区由 `conversation.input.placeholder` 插槽链承载并带 `span[data-slot]` 包裹。覆盖 `element.textContent` 会移除宿主节点，触发 React `removeChild` 异常并使 `conversation.composer.bar` 崩溃，输入区整块消失。
+
 ## 发送按钮
 
 输入框右下角的发送/停止按钮高 28 px、圆角取 `--dsw-radius-md`（12 px），与同排的模型选择器、余额圆环同高，配色沿用 DSH 原样。
