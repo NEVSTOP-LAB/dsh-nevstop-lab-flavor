@@ -8,12 +8,15 @@
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import {
+  DEFAULT_KEY_WEIGHT,
+  MAX_KEY_WEIGHT,
   OPENCODE_GO_BASE_URL,
   OPENCODE_GO_MODELS_URL,
   buildOpencodeGoProfile,
   parseOpencodeGoModels,
   publicOpencodeGoModel,
   sameManagedProfile,
+  scoreOpencodeGoSubscription,
   selectOpencodeGoSubscription,
 } from '../../lib/opencode-go/models.js'
 import {
@@ -248,6 +251,17 @@ try {
   check(selectOpencodeGoSubscription([clearBalanceLead, expiringSoon], undefined, fixedNow)?.subscriptionId === 'clear-lead', '余额差距较大时仍优先余额更高者')
   const unknownReset = makeSub('unknown-reset', 'opencode-go-3', freshUsage(60, 60, 60))
   check(selectOpencodeGoSubscription([unknownReset, expiringSoon], undefined, fixedNow)?.subscriptionId === 'expiring-soon', '缺失重置时间不获得到期加权')
+  const weightedOther = makeSub('weighted-other', 'opencode-go-2', freshUsage(10, 10, 90), { weight: 0.2 })
+  const weightedOwn = makeSub('weighted-own', 'opencode-go-3', freshUsage(10, 10, 60), { weight: 1 })
+  const weightedChoice = selectOpencodeGoSubscription([weightedOther, weightedOwn], undefined, fixedNow)
+  check(weightedChoice?.subscriptionId === 'weighted-own' && weightedChoice?.weight === 1, '降低 Key 加权系数后自动选路优先其他 Key')
+  check(weightedChoice?.score === 32 && weightedChoice?.balanceScore === 40 && weightedChoice?.rawScore === 32, '加权综合分 = 加权系数 × 基础综合分并携带原始分')
+  const defaultWeighted = scoreOpencodeGoSubscription(weightedOwn, fixedNow)
+  const noWeightScored = scoreOpencodeGoSubscription({ ...weightedOwn, weight: undefined }, fixedNow)
+  check(noWeightScored.weight === DEFAULT_KEY_WEIGHT && noWeightScored.score === noWeightScored.rawScore && defaultWeighted.weight === 1, '未设置加权系数默认按 1 计算')
+  const zeroWeighted = selectOpencodeGoSubscription([makeSub('zero-weight', 'opencode-go-2', freshUsage(100, 100, 100), { weight: 0 }), weightedOwn], undefined, fixedNow)
+  check(zeroWeighted?.subscriptionId === 'weighted-own', '系数 0 的 Key 排序低于正系数 Key')
+  check(scoreOpencodeGoSubscription({ ...weightedOwn, weight: 99 }, fixedNow).weight === MAX_KEY_WEIGHT, '评分把超出范围的加权系数限制在 0–10')
   const boundary = [makeSub('boundary', 'opencode-go-2', freshUsage(10, 10, 1))]
   const boundaryChoice = selectOpencodeGoSubscription(boundary)
   check(boundaryChoice?.subscriptionId === 'boundary' && boundaryChoice.fallback === false, '短窗口余量等于门槛仍合格')
@@ -302,6 +316,7 @@ try {
   check(added.refreshing === false, '保存 Key 的刷新响应返回 refreshing:false')
   check(host.setCalls.length === 1 && host.setCalls[0].ref === 'OPENCODE_GO_API_KEY_2' && host.refs.get('OPENCODE_GO_API_KEY_2') === 'key-two', '新增 Key 写入 DSH 凭据 refs 而非插件配置')
   check(added.subscriptions.length === 2 && added.subscriptions.some((sub) => sub.route === 'opencode-go-2' && sub.configured === true), '新增订阅出现在状态中')
+  check(added.subscriptions.find((sub) => sub.id === 'key-2')?.weight === DEFAULT_KEY_WEIGHT, '新增 Key 的加权系数默认为 1')
   check(added.selection?.route === 'opencode-go-2' && added.selection.subscriptionId === 'key-2' && added.selection.fallback === false, '方案 A 在多 Key 中按月余量最高选择第二个订阅')
   check(added.selection.remaining.monthly === 90 && added.selection.remaining.weekly === 80 && added.selection.remaining.rolling === 70, '推荐结果携带三档剩余比例')
   const multi = host.updates[host.updates.length - 1]?.patch?.providers || {}
@@ -327,6 +342,21 @@ try {
   check(updated.subscriptions.find((sub) => sub.id === 'key-2')?.label === '备用 Key', '只更新密钥时保留自定义名称')
   check(counts.some((request) => request.url === 'https://opencode.ai/zen/go/v1/usage' && request.headers.Authorization === 'Bearer key-two-new'), '更新后的新 Key 被立即用于用量查询')
 
+  const reweighted = await service.saveKey({ id: 'key-2', weight: 0.2 })
+  check(reweighted.subscriptions.find((sub) => sub.id === 'key-2')?.weight === 0.2, '已有 Key 可只修改加权系数保存')
+  check(host.setCalls.length === 2, '只改加权系数不重新写入密钥')
+  check(reweighted.selection?.route === 'opencode-go' && reweighted.selection?.weight === 1, '降低其他 Key 系数后自动选路转向未降权的 Key')
+  const cacheAfterWeight = JSON.parse(readFileSync(cacheFile, 'utf8'))
+  check(cacheAfterWeight.subscriptions.find((sub) => sub.id === 'key-2')?.weight === 0.2 && cacheAfterWeight.subscriptions.find((sub) => sub.id === 'default')?.weight === 1, '加权系数写入缓存，默认 Key 保持 1')
+  const reloadedWeights = await createOpencodeGoService(ctx, { cacheFile, now: () => 1000, fetch: makeFetch([]) }).getState()
+  check(reloadedWeights.subscriptions.find((sub) => sub.id === 'key-2')?.weight === 0.2, '重载缓存保留加权系数')
+  let invalidHighWeight = false
+  try { await service.saveKey({ id: 'key-2', weight: 11 }) } catch (error) { invalidHighWeight = error.message === 'invalid-weight' }
+  check(invalidHighWeight, '大于 10 的加权系数被拒绝')
+  let invalidLowWeight = false
+  try { await service.saveKey({ id: 'key-2', weight: -0.1 }) } catch (error) { invalidLowWeight = error.message === 'invalid-weight' }
+  check(invalidLowWeight, '负数加权系数被拒绝')
+
   let locked = false
   try { await service.removeKey('default') } catch (error) { locked = error.message === 'locked' }
   check(locked, '默认 Key 行禁止删除')
@@ -338,9 +368,10 @@ try {
 
   const labelHost = makeHost()
   const labelService = createOpencodeGoService(labelHost.ctx, { cacheFile: join(tempRoot, 'label.json'), fetch: makeFetch([]) })
-  const customLabel = await labelService.saveKey({ key: 'key-three', label: '团队 Key' })
+  const customLabel = await labelService.saveKey({ key: 'key-three', label: '团队 Key', weight: 0.5 })
   const customSub = customLabel.subscriptions.find((sub) => sub.route === 'opencode-go-2')
   check(customSub?.label === '团队 Key' && labelHost.host.value.providers['opencode-go-2']?.displayName === '团队 Key', '新增 Key 可使用自定义名称')
+  check(customSub?.weight === 0.5, '新增 Key 可设置初始加权系数')
   const labelRemoved = await labelService.removeKey('key-2')
   check(labelRemoved.subscriptions.length === 1 && !('opencode-go-2' in labelHost.host.value.providers), '删除自定义名称 Key 清理路由')
 
@@ -436,8 +467,12 @@ try {
   routeStatus = 0
   routeBody = null
   let capturedSave = null
-  await handleOpencodeGoKeys({ saveKey: async (input) => { capturedSave = input; return { subscriptions: [] } } }, withBody('{"action":"save","label":"我的 Key","key":"secret"}'), res)
-  check(routeStatus === 200 && capturedSave?.label === '我的 Key' && capturedSave?.key === 'secret', 'Key 管理路由把 label 转发给 saveKey')
+  await handleOpencodeGoKeys({ saveKey: async (input) => { capturedSave = input; return { subscriptions: [] } } }, withBody('{"action":"save","label":"我的 Key","key":"secret","weight":0.4}'), res)
+  check(routeStatus === 200 && capturedSave?.label === '我的 Key' && capturedSave?.key === 'secret' && capturedSave?.weight === 0.4, 'Key 管理路由把 label 与 weight 转发给 saveKey')
+  routeStatus = 0
+  routeBody = null
+  await handleOpencodeGoKeys({ saveKey: async () => { throw new Error('invalid-weight') } }, withBody('{"action":"save","id":"x","weight":11}'), res)
+  check(routeStatus === 400 && routeBody?.error === 'invalid-weight', 'Key 管理路由映射 invalid-weight 为 400')
   await handleOpencodeGoKeys({ removeKey: async () => { throw new Error('invalid-name') } }, withBody('{"action":"remove","id":"x"}'), res)
   check(routeStatus === 400 && routeBody?.error === 'invalid-name', 'Key 管理路由映射 invalid-name 为 400')
   check(OPENCODE_GO_ROUTE.endsWith('/opencode-go') && OPENCODE_GO_REFRESH_ROUTE.endsWith('/refresh') && OPENCODE_GO_KEYS_ROUTE.endsWith('/keys'), '路由常量稳定')
