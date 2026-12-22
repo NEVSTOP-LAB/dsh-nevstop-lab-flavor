@@ -1,0 +1,305 @@
+#!/usr/bin/env node
+/**
+ * Client smoke: evaluate the OpenCode Go client helpers from lib/client.js in a controlled scope.
+ * Covers free-label formatting, settings key rows (ring before the key input), and new-session routing.
+ */
+import { readFileSync } from 'node:fs'
+
+const source = readFileSync(new URL('../../lib/client.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n')
+const packageVersion = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version
+const failures = []
+const check = (value, message) => { if (!value) failures.push(message) }
+
+function sliceBetween(startMarker, endMarker) {
+  const start = source.indexOf(startMarker)
+  if (start < 0) throw new Error('marker not found: ' + startMarker)
+  const end = source.indexOf(endMarker, start + startMarker.length)
+  if (end < 0) throw new Error('end marker not found: ' + endMarker)
+  return source.slice(start, end)
+}
+
+function scopeWith(target) {
+  return new Proxy(target, {
+    has: (value, name) => typeof name === 'string',
+    get: (value, name) => {
+      if (name === Symbol.unscopables) return undefined
+      if (typeof name !== 'string') return undefined
+      if (name in target) return Reflect.get(target, name)
+      if (name in globalThis) return Reflect.get(globalThis, name)
+      throw new ReferenceError(name + ' is not defined')
+    },
+  })
+}
+
+function evaluate(sourceText, scope, exportExpression) {
+  return new Function('__scope__', 'with (__scope__) {\n' + sourceText + '\nreturn (' + exportExpression + ')\n}')(scope)
+}
+
+function collectText(node, out = []) {
+  if (node === null || node === undefined || typeof node === 'boolean') return out
+  if (typeof node === 'string' || typeof node === 'number') {
+    out.push(String(node))
+    return out
+  }
+  if (Array.isArray(node)) {
+    for (const item of node) collectText(item, out)
+    return out
+  }
+  if (typeof node === 'object') {
+    if (node.props) {
+      for (const [key, value] of Object.entries(node.props)) {
+        if (key !== 'children' && typeof value === 'string') out.push(value)
+      }
+      collectText(node.props.children, out)
+    }
+  }
+  return out
+}
+
+function childrenOf(node) {
+  return Array.isArray(node?.props?.children) ? node.props.children : [node?.props?.children]
+}
+
+const h = (type, props, ...children) => {
+  const next = { ...(props || {}) }
+  if (children.length > 0) next.children = children.length === 1 ? children[0] : children
+  return { type, props: next }
+}
+
+try {
+  // ---------- store helpers and free labels ----------
+  const storage = new Map()
+  const fakeLocalStorage = {
+    getItem: (key) => (storage.has(key) ? storage.get(key) : null),
+    setItem: (key, value) => { storage.set(key, String(value)) },
+    removeItem: (key) => { storage.delete(key) },
+  }
+  globalThis.localStorage = fakeLocalStorage
+  const helperScopeTarget = {
+    OPENCODE_GO_URL: '/__dsh-nevstop-lab-flavor/opencode-go',
+    OPENCODE_GO_REFRESH_URL: '/__dsh-nevstop-lab-flavor/opencode-go/refresh',
+    OPENCODE_GO_KEYS_URL: '/__dsh-nevstop-lab-flavor/opencode-go/keys',
+    React: { useState: (value) => [value, () => {}], useEffect: () => {} },
+    fetch: async () => ({ json: async () => ({ ok: true }) }),
+    localStorage: fakeLocalStorage,
+  }
+  const helperScope = scopeWith(helperScopeTarget)
+  const storeBlock = sliceBetween(
+    '    const OPENCODE_GO_CACHE_KEY =',
+    '    // ---------- active-session dashboard',
+  )
+  const helpers = evaluate(
+    storeBlock,
+    helperScope,
+    '{ normalizeOpencodeGoState, applyOpencodeGoState, isOpencodeGoRoute, opencodeGoModelInfo, opencodeGoSubscriptionInfo, modelDisplayName, opencodeGoAction, opencodeGoStore }',
+  )
+  const state = helpers.normalizeOpencodeGoState({
+    configured: true,
+    status: 'ready',
+    models: [
+      { id: 'deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash', free: false },
+      { id: 'beam-contributor', name: 'Beam Contributor', free: true },
+    ],
+    subscriptions: [
+      { id: 'default', route: 'opencode-go', label: 'OpenCode Go', locked: true, configured: true, usage: null },
+      { id: 'key-2', route: 'opencode-go-2', label: 'OpenCode Go 2', locked: false, configured: true, usage: null },
+    ],
+    selection: { route: 'opencode-go-2', subscriptionId: 'key-2', fallback: false },
+    thresholds: { rolling: 10, weekly: 10 },
+    fetchedAt: 1,
+    appliedAt: 2,
+    error: null,
+  })
+  check(state.subscriptions.length === 2 && state.selection.route === 'opencode-go-2' && state.thresholds.rolling === 10, 'normalize 保留订阅、推荐路由与门槛')
+  check(helpers.isOpencodeGoRoute('opencode-go', state) && helpers.isOpencodeGoRoute('opencode-go-2', state) && !helpers.isOpencodeGoRoute('deepseek-account', state), '识别默认与额外 opencode-go 路由')
+  check(helpers.opencodeGoSubscriptionInfo('opencode-go-2', state)?.label === 'OpenCode Go 2', '按路由取得 Key 名称供余额卡片显示')
+  check(helpers.opencodeGoModelInfo('opencode-go-2', 'beam-contributor', state)?.free === true, '额外路由也能查到免费模型元数据')
+  check(helpers.modelDisplayName('opencode-go-2', { id: 'beam-contributor', name: 'Beam Contributor' }, state) === 'Beam Contributor (free)', '免费模型末尾追加 (free)')
+  check(helpers.modelDisplayName('opencode-go', { id: 'deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash' }, state) === 'DeepSeek V4.1 Flash', '付费模型不加免费后缀')
+  check(helpers.modelDisplayName('deepseek-account', { id: 'deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash' }, state) === 'DeepSeek V4.1 Flash', '其他 provider 不加免费后缀')
+  const rollingUsage = {
+    state: 'ready', stale: false, at: 123,
+    rolling: { remainingPercent: 88 }, weekly: { remainingPercent: 77 }, monthly: { remainingPercent: 66 },
+  }
+  helpers.applyOpencodeGoState({
+    ...state,
+    subscriptions: state.subscriptions.map((sub, index) => ({ ...sub, usage: index === 0 ? rollingUsage : null })),
+  })
+  const storedCache = fakeLocalStorage.getItem('dsh-nevstop-lab-flavor:opencode-go-state')
+  check(typeof storedCache === 'string' && storedCache.includes('"remainingPercent":88'), '成功用量写入浏览器状态缓存')
+  const recovered = helpers.normalizeOpencodeGoState({
+    ...state,
+    subscriptions: state.subscriptions.map((sub) => ({ ...sub, usage: { state: 'permission', at: 124 } })),
+  })
+  check(recovered.subscriptions[0].usage?.state === 'ready' && recovered.subscriptions[0].usage?.stale === true && recovered.subscriptions[0].usage?.rolling.remainingPercent === 88, '新查询失败时用上次成功用量回填圆环并标 stale')
+  check(recovered.subscriptions[1].usage?.state === 'permission', '从未成功过的 Key 保留失败状态，不伪造圆环数据')
+  let actionRequest = null
+  helperScopeTarget.fetch = async (url, init) => {
+    actionRequest = { url, init }
+    return { json: async () => ({ ok: true, state: { ...state, selection: { route: 'opencode-go', subscriptionId: 'default', fallback: false } } }) }
+  }
+  const actionResult = await helpers.opencodeGoAction({ action: 'save', id: 'key-2', key: 'secret-value' })
+  check(actionRequest?.url === '/__dsh-nevstop-lab-flavor/opencode-go/keys' && actionRequest.init.method === 'POST', 'Key 管理动作调用 keys POST 路由')
+  check(JSON.parse(actionRequest.init.body).key === 'secret-value' && actionResult.ok === true && actionResult.state.selection.route === 'opencode-go', 'Key 管理响应写回 store')
+
+  // ---------- settings key rows with ring first ----------
+  let hookIndex = 0
+  const componentTarget = {
+    React: {
+      useState: (initial) => [hookIndex++ === 0 ? false : typeof initial === 'function' ? initial() : initial, () => {}],
+      useEffect: () => {},
+      useRef: (initial) => ({ current: initial }),
+    },
+    h,
+    t: (key, vars) => key + (vars === undefined ? '' : ' ' + JSON.stringify(vars)),
+    styles: {
+      config: {}, keyRow: {}, keyName: {}, keyChip: {}, keyHint: {}, note: {}, versionButton: {},
+      text: { width: '220px' },
+    },
+    opencodeGoLoad: async () => state,
+    opencodeGoAction: async () => ({ ok: true, state }),
+    refreshCatalogCache: async () => {},
+    useOpencodeGoState: () => state,
+  }
+  componentTarget.OpencodeGoUsageRing = undefined
+  const componentScope = scopeWith(componentTarget)
+  const componentSource = sliceBetween('    function opencodeGoRingColor(percent) {', '    function SettingsSection() {')
+  const { OpencodeGoUsageRing, OpencodeGoRefresh } = evaluate(componentSource, componentScope, '{ OpencodeGoUsageRing, OpencodeGoRefresh }')
+  componentTarget.OpencodeGoUsageRing = OpencodeGoUsageRing
+  const ringUsage = {
+    state: 'ready', stale: false, at: 1,
+    rolling: { remainingPercent: 95 }, weekly: { remainingPercent: 80 }, monthly: { remainingPercent: 60 },
+  }
+  const ring = OpencodeGoUsageRing({ usage: ringUsage })
+  check(ring.type === 'span' && ring.props.title.includes('opencodeGo.ringTitle') && ring.props.title.includes('"rolling":95') && ring.props.title.includes('"monthly":60'), '三环提示显示 5 小时/周/月剩余')
+  const ringChildren = childrenOf(ring)
+  check(ringChildren.length === 1 && childrenOf(ringChildren[0]).length === 3, '三环渲染三个同心圆组')
+  check(OpencodeGoUsageRing({ usage: null }).props.title.startsWith('opencodeGo.ringUnavailable'), '无用量时显示等待查询提示')
+
+  const subscriptions = [
+    {
+      id: 'default', label: 'OpenCode Go', route: 'opencode-go', locked: true, configured: true, masked: 'oc_sk_…one',
+      usage: ringUsage,
+    },
+    {
+      id: 'key-2', label: 'OpenCode Go 2', route: 'opencode-go-2', locked: false, configured: true, masked: 'oc_sk_…two',
+      usage: { ...ringUsage, rolling: { remainingPercent: 70 }, monthly: { remainingPercent: 90 } },
+    },
+  ]
+  state.subscriptions = subscriptions
+  hookIndex = 0
+  const settingsTree = OpencodeGoRefresh()
+  const rows = []
+  const walk = (node) => {
+    if (node === null || node === undefined || typeof node !== 'object') return
+    if (Array.isArray(node)) { node.forEach(walk); return }
+    if (node.type === 'div' && node.props?.className === 'nlf-settings-row' && childrenOf(node).some((child) => child?.type === 'input' && child.props?.type === 'password')) rows.push(node)
+    childrenOf(node).forEach(walk)
+  }
+  walk(settingsTree)
+  check(rows.length === 2, '设置页为每个已保存 Key 渲染一行')
+  for (const [index, row] of rows.entries()) {
+    const rowChildren = childrenOf(row)
+    check(rowChildren[0]?.type === OpencodeGoUsageRing, '第 ' + (index + 1) + ' 行最前是该 Key 的余额圆环')
+    check(rowChildren[1]?.type === 'input' && rowChildren[1].props.type === 'text' && rowChildren[1].props.value === subscriptions[index].label, '圆环后是预填默认名的可编辑 Key 名称输入框')
+    check(rowChildren[2]?.type === 'input' && rowChildren[2].props.type === 'password', '名称输入框后是密钥输入框')
+    check(rowChildren[2].props.placeholder.includes(subscriptions[index].masked) || rowChildren[2].props.placeholder.includes('opencodeGo.keyPlaceholder'), '密钥输入框占位显示脱敏 Key 或填写提示')
+    check(rowChildren.some((child) => child?.type === 'button' && child.props.children === 'opencodeGo.saveKey'), '每行有保存按钮')
+  }
+  const settingsText = collectText(settingsTree).join(' ')
+  check(settingsText.includes('opencodeGo.keysTitle') && settingsText.includes('opencodeGo.addKey'), '设置页显示 Key 列表标题与添加按钮')
+  check(settingsText.includes('opencodeGo.selected'), '设置页显示当前推荐路由')
+  const buttonsIn = (row) => childrenOf(row).filter((child) => child?.type === 'button')
+  check(buttonsIn(rows[0]).length === 1 && buttonsIn(rows[1]).length === 2, '默认 Key 行不可删除，额外 Key 行有删除按钮')
+
+  // ---------- new-session routing ----------
+  const watchTarget = {
+    cfg: { features: { defaultModel: true }, defaultModel: { provider: '', model: '' } },
+    currentSummary: { id: 'sess-1', blank: true },
+    mainSummary: () => watchTarget.currentSummary,
+    listState: null,
+    loadCalls: 0,
+    catalogRefreshes: 0,
+    selectCalls: [],
+    listener: null,
+    isOpencodeGoRoute: helpers.isOpencodeGoRoute,
+    opencodeGoStore: { state: null },
+    loadState: {
+      configured: true,
+      models: [{ id: 'deepseek-v4.1-flash' }, { id: 'beam-contributor' }],
+      selection: { route: 'opencode-go-2', subscriptionId: 'key-2', fallback: false },
+    },
+    opencodeGoLoad: async () => { watchTarget.loadCalls += 1; return watchTarget.loadState },
+    refreshCatalogCache: async () => { watchTarget.catalogRefreshes += 1 },
+    selectSessionModel: async (request) => { watchTarget.selectCalls.push(request); return { ok: true } },
+    requestAnimationFrame: undefined,
+    setTimeout,
+    clearTimeout,
+  }
+  const watchScope = scopeWith(watchTarget)
+  const watchSource = sliceBetween('    function watchOpencodeGoSessions(services) {', '    // ---------- settings section ----------')
+  const watch = evaluate(watchSource, watchScope, 'watchOpencodeGoSessions')
+  watchTarget.opencodeGoStore.state = watchTarget.loadState
+  const services = {
+    sessions: {
+      list: {
+        getSnapshot: () => ({ ids: ['sess-1'], byId: { 'sess-1': watchTarget.currentSummary } }),
+        subscribe: (listener) => { watchTarget.listener = listener; return () => { watchTarget.listener = null } },
+      },
+    },
+    readCurrentModel: () => ({ provider: 'opencode-go', model: 'deepseek-v4.1-flash' }),
+  }
+  const cleanup = watch(services)
+  watchTarget.currentSummary = { id: 'sess-1', blank: true }
+  await new Promise((resolve) => setTimeout(resolve, 30))
+  check(watchTarget.loadCalls === 1 && watchTarget.catalogRefreshes === 1, '新空白会话触发一次刷新与目录重读')
+  check(watchTarget.selectCalls.length === 1 && watchTarget.selectCalls[0].sessionId === 'sess-1' && watchTarget.selectCalls[0].provider === 'opencode-go-2' && watchTarget.selectCalls[0].model === 'deepseek-v4.1-flash', '新会话切到推荐路由并保留模型')
+  watchTarget.listener?.()
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  check(watchTarget.loadCalls === 1 && watchTarget.selectCalls.length === 1, '同一空白会话不重复刷新或切路由')
+  watchTarget.currentSummary = { id: 'sess-1', blank: false }
+  watchTarget.listener?.()
+  watchTarget.currentSummary = { id: 'sess-2', blank: true }
+  watchTarget.listener?.()
+  await new Promise((resolve) => setTimeout(resolve, 30))
+  check(watchTarget.selectCalls.length === 2 && watchTarget.selectCalls[1].sessionId === 'sess-2' && watchTarget.selectCalls[1].provider === 'opencode-go-2', '下一个新会话重新选择推荐路由')
+  cleanup()
+  watchTarget.currentSummary = { id: 'sess-3', blank: true }
+  watchTarget.listener?.()
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  check(watchTarget.selectCalls.length === 2, '卸载后不再触发新会话选路')
+
+  // ---------- version badge from host-read local package.json ----------
+  const badgeTarget = {
+    React: {
+      useState: (initial) => [typeof initial === 'function' ? initial() : initial, () => {}],
+      useEffect: () => {},
+    },
+    h,
+    t: (key, vars) => key + (vars === undefined ? '' : ' ' + JSON.stringify(vars)),
+    styles: { versionBadge: {}, versionText: {}, versionButton: {} },
+    useMachineInfo: () => ({ hostname: 'test-host', pluginVersion: packageVersion }),
+    pluginManagerApi: null,
+    parseSemver: () => null,
+    compareSemver: () => 0,
+    newestVersionName: () => '',
+    unwrapRemoteResult: (value) => value,
+    PLUGIN_PACKAGE: 'dsh-nevstop-lab-flavor',
+    PLUGIN_REPO: 'NEVSTOP-LAB/dsh-nevstop-lab-flavor',
+    PLUGIN_GIT_SPEC: 'git+https://github.com/NEVSTOP-LAB/dsh-nevstop-lab-flavor.git',
+  }
+  const badgeScope = scopeWith(badgeTarget)
+  const badgeSource = sliceBetween('    function VersionBadge({ config, save }) {', '    function opencodeGoRingColor(percent) {')
+  const VersionBadge = evaluate(badgeSource, badgeScope, 'VersionBadge')
+  const badgeText = collectText(VersionBadge({ config: { update: {} }, save: () => {} })).join(' ')
+  check(badgeText.includes('v' + packageVersion) && badgeText.includes('update.check'), '插件管理接口缺失时版本行从 Host 本地包版本显示 v' + packageVersion)
+  check(!badgeText.includes('update.unknown'), '有本地包版本时不显示版本未知')
+} catch (error) {
+  failures.push('smoke threw: ' + (error && error.stack ? error.stack : String(error)))
+}
+
+if (failures.length > 0) {
+  console.error('opencode-go client smoke failed:\n- ' + failures.join('\n- '))
+  process.exit(1)
+}
+console.log('opencode-go client smoke: ok')
