@@ -91,7 +91,7 @@ try {
   const helpers = evaluate(
     storeBlock,
     helperScope,
-    '{ normalizeOpencodeGoState, applyOpencodeGoState, isOpencodeGoRoute, opencodeGoModelInfo, opencodeGoSubscriptionInfo, modelDisplayName, opencodeGoAction, opencodeGoStore }',
+    '{ normalizeOpencodeGoState, applyOpencodeGoState, isOpencodeGoRoute, opencodeGoModelInfo, opencodeGoSubscriptionInfo, modelDisplayName, opencodeGoAction, opencodeGoStore, opencodeGoSubscriptionScore }',
   )
   const state = helpers.normalizeOpencodeGoState({
     configured: true,
@@ -118,6 +118,22 @@ try {
   check(helpers.modelDisplayName('opencode-go-2', { id: 'beam-contributor', name: 'Beam Contributor' }, state) === 'Beam Contributor (free)', '免费模型末尾追加 (free)')
   check(helpers.modelDisplayName('opencode-go', { id: 'deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash' }, state) === 'DeepSeek V4.1 Flash', '付费模型不加免费后缀')
   check(helpers.modelDisplayName('deepseek-account', { id: 'deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash' }, state) === 'DeepSeek V4.1 Flash', '其他 provider 不加免费后缀')
+  const fixedNow = Date.parse('2026-12-20T00:00:00.000Z')
+  const scoreSub = {
+    id: 'score-a', route: 'opencode-go', label: 'Score A', configured: true,
+    usage: {
+      state: 'ready', stale: false, at: fixedNow,
+      rolling: { remainingPercent: 60, status: 'ok', resetAt: new Date(fixedNow + 3600 * 1000).toISOString() },
+      weekly: { remainingPercent: 50, status: 'ok', resetAt: new Date(fixedNow + 24 * 3600 * 1000).toISOString() },
+      monthly: { remainingPercent: 40, status: 'ok', resetAt: new Date(fixedNow + 24 * 3600 * 1000).toISOString() },
+    },
+  }
+  const scoreA = helpers.opencodeGoSubscriptionScore(scoreSub, fixedNow)
+  check(Math.abs(scoreA.balanceScore - (0.15 * 60 + 0.25 * 50 + 0.6 * 40)) < 1e-9, '客户端余额分与 Host 同权重（60/25/15）')
+  check(Math.abs(scoreA.expiryScore - (0.15 * 100 * (1 - 1 / 5) + 0.25 * 100 * (1 - 1 / 7) + 0.6 * 100 * (1 - 1 / 30))) < 1e-9, '客户端到期分按 30/7/5 小时标称时长归一')
+  check(Math.abs(scoreA.score - (0.8 * scoreA.balanceScore + 0.2 * scoreA.expiryScore)) < 1e-9, '客户端综合分 = 80% 余额分 + 20% 到期分')
+  const noResetScore = helpers.opencodeGoSubscriptionScore({ ...scoreSub, usage: { ...scoreSub.usage, rolling: { remainingPercent: 60, status: 'ok' }, weekly: { remainingPercent: 50, status: 'ok', resetAt: 'not-a-date' }, monthly: { remainingPercent: 40, status: 'ok', resetAt: null } } }, fixedNow)
+  check(noResetScore.expiryScore === 0 && Math.abs(noResetScore.score - 0.8 * noResetScore.balanceScore) < 1e-9, '缺失或无效 resetAt 的窗口到期紧迫度为 0')
   const rollingUsage = {
     state: 'ready', stale: false, at: 123,
     rolling: { remainingPercent: 88 }, weekly: { remainingPercent: 77 }, monthly: { remainingPercent: 66 },
@@ -333,6 +349,7 @@ try {
     opencodeGoLoad: async () => ({ ...state, subscriptions }),
     selectSessionModel: async (request) => { pickerTarget.selectCalls.push(request); return { ok: true } },
     opencodeGoManualSessions: manualSessions,
+    opencodeGoSubscriptionScore: helpers.opencodeGoSubscriptionScore,
     require: (name) => (name === 'react-dom' ? { createPortal: (node) => node } : {}),
     document: { body: {}, addEventListener() {}, removeEventListener() {} },
     pickerState: null,
@@ -359,6 +376,17 @@ try {
   const menuButtons = childrenOf(openMenu).filter((child) => child?.props?.role === 'menuitemradio')
   check(menuButtons.length === 2 && menuButtons[0]?.props?.['aria-checked'] === 'true' && menuButtons[1]?.props?.['aria-checked'] === 'false', '选择器菜单列出所有已配置 Key 并标记当前项')
   check(collectText(menuButtons[1]).join(' ').includes('opencodeGo.keyUsage'), '选择器菜单显示每个 Key 的三档余量')
+  const scoresNode = childrenOf(menuButtons[0]).flatMap(function walk(node) { return Array.isArray(node?.props?.children) ? [node, ...node.props.children.flatMap(walk)] : [node] }).find((node) => node?.props?.className === 'ogk_itemScores')
+  check(scoresNode !== null && scoresNode !== undefined && collectText(scoresNode).join(' ').includes('opencodeGo.keyScores'), '选择器菜单显示余额分、到期分与综合分')
+  check(typeof scoresNode?.props?.title === 'string' && scoresNode.props.title === 'opencodeGo.keyScoresTitle', '分数行悬停说明指向权重说明文案')
+  const unavailableSubscriptions = [{ ...subscriptions[0], usage: { ...ringUsage, state: 'permission', error: 'permission' } }, { ...subscriptions[1], usage: { ...ringUsage, state: 'permission', error: 'permission' } }]
+  pickerTarget.useOpencodeGoState = () => ({ ...state, subscriptions: unavailableSubscriptions })
+  pickerStates[0] = true
+  const unavailableMenu = renderPicker()?.props?.children?.[1]
+  const unavailableButtons = childrenOf(unavailableMenu).filter((child) => child?.props?.role === 'menuitemradio')
+  const unavailableScoreNodes = unavailableButtons.flatMap((button) => childrenOf(button).flatMap(function walk(node) { return Array.isArray(node?.props?.children) ? [node, ...node.props.children.flatMap(walk)] : [node] })).filter((node) => node?.props?.className === 'ogk_itemScores')
+  check(unavailableScoreNodes.length === 0, '用量不可用的 Key 不显示虚构分数')
+  pickerTarget.useOpencodeGoState = () => ({ ...state, subscriptions })
   menuButtons[1].props.onClick()
   await Promise.resolve()
   await Promise.resolve()
