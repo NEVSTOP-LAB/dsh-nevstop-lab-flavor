@@ -6,6 +6,7 @@
 import { readFileSync } from 'node:fs'
 
 const source = readFileSync(new URL('../../lib/client.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n')
+const packageVersion = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version
 const failures = []
 const check = (value, message) => { if (!value) failures.push(message) }
 
@@ -277,7 +278,7 @@ try {
     h,
     t: (key, vars) => key + (vars === undefined ? '' : ' ' + JSON.stringify(vars)),
     styles: { versionBadge: {}, versionText: {}, versionButton: {} },
-    useMachineInfo: () => ({ hostname: 'test-host', pluginVersion: '0.18.5' }),
+    useMachineInfo: () => ({ hostname: 'test-host', pluginVersion: packageVersion }),
     pluginManagerApi: null,
     parseSemver: () => null,
     compareSemver: () => 0,
@@ -291,7 +292,7 @@ try {
   const badgeSource = sliceBetween('    function VersionBadge({ config, save }) {', '    function opencodeGoRingColor(percent) {')
   const VersionBadge = evaluate(badgeSource, badgeScope, 'VersionBadge')
   const badgeText = collectText(VersionBadge({ config: { update: {} }, save: () => {} })).join(' ')
-  check(badgeText.includes('v0.18.5') && badgeText.includes('update.check'), '插件管理接口缺失时版本行从 Host 本地包版本显示 v0.18.5')
+  check(badgeText.includes('v' + packageVersion) && badgeText.includes('update.check'), '插件管理接口缺失时版本行从 Host 本地包版本显示 v' + packageVersion)
   check(!badgeText.includes('update.unknown'), '有本地包版本时不显示版本未知')
 } catch (error) {
   failures.push('smoke threw: ' + (error && error.stack ? error.stack : String(error)))
