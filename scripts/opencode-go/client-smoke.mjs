@@ -91,7 +91,7 @@ try {
   const helpers = evaluate(
     storeBlock,
     helperScope,
-    '{ normalizeOpencodeGoState, applyOpencodeGoState, isOpencodeGoRoute, opencodeGoModelInfo, opencodeGoSubscriptionInfo, modelDisplayName, opencodeGoAction, opencodeGoStore, opencodeGoSubscriptionScore }',
+    '{ normalizeOpencodeGoState, applyOpencodeGoState, isOpencodeGoRoute, opencodeGoModelInfo, opencodeGoSubscriptionInfo, modelDisplayName, opencodeGoAction, opencodeGoStore, opencodeGoWeightOf, opencodeGoSubscriptionScore }',
   )
   const state = helpers.normalizeOpencodeGoState({
     configured: true,
@@ -132,6 +132,10 @@ try {
   check(Math.abs(scoreA.balanceScore - (0.15 * 60 + 0.25 * 50 + 0.6 * 40)) < 1e-9, '客户端余额分与 Host 同权重（60/25/15）')
   check(Math.abs(scoreA.expiryScore - (0.15 * 100 * (1 - 1 / 5) + 0.25 * 100 * (1 - 1 / 7) + 0.6 * 100 * (1 - 1 / 30))) < 1e-9, '客户端到期分按 30/7/5 小时标称时长归一')
   check(Math.abs(scoreA.score - (0.8 * scoreA.balanceScore + 0.2 * scoreA.expiryScore)) < 1e-9, '客户端综合分 = 80% 余额分 + 20% 到期分')
+  const weightedScoreA = helpers.opencodeGoSubscriptionScore({ ...scoreSub, weight: 0.5 }, fixedNow)
+  check(weightedScoreA.weight === 0.5 && Math.abs(weightedScoreA.score - 0.5 * scoreA.score) < 1e-9, '客户端综合分乘以 Key 加权系数')
+  check(Math.abs(weightedScoreA.balanceScore - scoreA.balanceScore) < 1e-9 && Math.abs(weightedScoreA.expiryScore - scoreA.expiryScore) < 1e-9, '加权系数不改变余额分与到期分')
+  check(helpers.opencodeGoWeightOf({}) === 1 && helpers.opencodeGoWeightOf({ weight: 'bad' }) === 1 && helpers.opencodeGoWeightOf({ weight: -1 }) === 0 && helpers.opencodeGoWeightOf({ weight: 99 }) === 10, '加权系数缺省为 1 并限制在 0–10')
   const noResetScore = helpers.opencodeGoSubscriptionScore({ ...scoreSub, usage: { ...scoreSub.usage, rolling: { remainingPercent: 60, status: 'ok' }, weekly: { remainingPercent: 50, status: 'ok', resetAt: 'not-a-date' }, monthly: { remainingPercent: 40, status: 'ok', resetAt: null } } }, fixedNow)
   check(noResetScore.expiryScore === 0 && Math.abs(noResetScore.score - 0.8 * noResetScore.balanceScore) < 1e-9, '缺失或无效 resetAt 的窗口到期紧迫度为 0')
   const rollingUsage = {
@@ -177,6 +181,7 @@ try {
     opencodeGoAction: async () => ({ ok: true, state }),
     refreshCatalogCache: async () => {},
     useOpencodeGoState: () => state,
+    opencodeGoWeightOf: helpers.opencodeGoWeightOf,
   }
   componentTarget.OpencodeGoUsageRing = undefined
   const componentScope = scopeWith(componentTarget)
@@ -200,6 +205,7 @@ try {
     },
     {
       id: 'key-2', label: 'OpenCode Go 2', route: 'opencode-go-2', locked: false, configured: true, masked: 'oc_sk_…two',
+      weight: 0.5,
       usage: { ...ringUsage, rolling: { remainingPercent: 70 }, monthly: { remainingPercent: 90 } },
     },
   ]
@@ -221,6 +227,8 @@ try {
     check(rowChildren[1]?.type === 'input' && rowChildren[1].props.type === 'text' && rowChildren[1].props.value === subscriptions[index].label, '圆环后是预填默认名的可编辑 Key 名称输入框')
     check(rowChildren[2]?.type === 'input' && rowChildren[2].props.type === 'password', '名称输入框后是密钥输入框')
     check(rowChildren[2].props.placeholder.includes(subscriptions[index].masked) || rowChildren[2].props.placeholder.includes('opencodeGo.keyPlaceholder'), '密钥输入框占位显示脱敏 Key 或填写提示')
+    check(rowChildren[3]?.type === 'label' && rowChildren[3].props?.className === 'nlf-ogk-weight' && childrenOf(rowChildren[3])[1]?.type === 'input' && childrenOf(rowChildren[3])[1].props.type === 'number', '密钥输入框后是加权系数输入框')
+    check(childrenOf(rowChildren[3])[1]?.props.value === String(index === 0 ? 1 : 0.5), '加权系数输入框显示该 Key 的系数，默认 1')
     check(rowChildren.some((child) => child?.type === 'button' && child.props.children === 'opencodeGo.saveKey'), '每行有保存按钮')
   }
   const settingsText = collectText(settingsTree).join(' ')
@@ -391,6 +399,7 @@ try {
   check(collectText(menuButtons[1]).join(' ').includes('opencodeGo.keyUsage'), '选择器菜单显示每个 Key 的三档余量')
   const scoresNode = childrenOf(menuButtons[0]).flatMap(function walk(node) { return Array.isArray(node?.props?.children) ? [node, ...node.props.children.flatMap(walk)] : [node] }).find((node) => node?.props?.className === 'ogk_itemScores')
   check(scoresNode !== null && scoresNode !== undefined && collectText(scoresNode).join(' ').includes('opencodeGo.keyScores'), '选择器菜单显示余额分、到期分与综合分')
+  check(collectText(scoresNode ?? {}).join(' ').includes('"weight":"1"'), '选择器评分行显示加权系数')
   check(typeof scoresNode?.props?.title === 'string' && scoresNode.props.title === 'opencodeGo.keyScoresTitle', '分数行悬停说明指向权重说明文案')
   const unavailableSubscriptions = [{ ...subscriptions[0], usage: { ...ringUsage, state: 'permission', error: 'permission' } }, { ...subscriptions[1], usage: { ...ringUsage, state: 'permission', error: 'permission' } }]
   pickerTarget.useOpencodeGoState = () => ({ ...state, subscriptions: unavailableSubscriptions })
