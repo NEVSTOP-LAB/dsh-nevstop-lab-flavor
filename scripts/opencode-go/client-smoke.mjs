@@ -364,6 +364,19 @@ try {
     pickerRefIndex = 0
     return OpenCodeGoKeyPicker({ context: {}, sessionId: 'sess-1' })
   }
+  const findByClass = (node, className) => {
+    if (node === null || node === undefined) return null
+    if (Array.isArray(node)) {
+      for (const item of node) {
+        const hit = findByClass(item, className)
+        if (hit) return hit
+      }
+      return null
+    }
+    if (typeof node !== 'object') return null
+    if (node.props?.className === className) return node
+    return findByClass(node.props?.children, className)
+  }
   check(renderPicker() === null, '非 OpenCode Go 路由不显示 Key 选择器')
   pickerTarget.currentModel = { provider: 'opencode-go', model: 'deepseek-v4.1-flash' }
   pickerStates.length = 0
@@ -393,6 +406,45 @@ try {
   await new Promise((resolve) => setTimeout(resolve, 0))
   check(pickerTarget.selectCalls.length === 1 && pickerTarget.selectCalls[0].sessionId === 'sess-1' && pickerTarget.selectCalls[0].provider === 'opencode-go-2' && pickerTarget.selectCalls[0].model === 'deepseek-v4.1-flash', '手动切换只改变 provider 路由并保留当前模型')
   check(manualSessions.has('sess-1'), '手动切换后标记会话防止自动选路覆盖')
+  // 自动选择：强制刷新后按最新推荐路由切换，并清除手动标记
+  pickerTarget.currentModel = { provider: 'opencode-go-2', model: 'deepseek-v4.1-flash' }
+  pickerTarget.loadArgs = []
+  pickerTarget.opencodeGoLoad = async (force) => {
+    pickerTarget.loadArgs.push(force)
+    return {
+      ...state,
+      subscriptions,
+      selection: force === true ? { route: 'opencode-go', subscriptionId: 'default', fallback: false } : state.selection,
+    }
+  }
+  pickerStates[0] = false
+  const autoRoot = renderPicker()
+  autoRoot?.props?.children?.[0]?.props?.onClick()
+  const autoMenu = renderPicker()?.props?.children?.[1]
+  const autoButton = findByClass(autoMenu, 'ogk_auto')
+  check(autoButton?.type === 'button' && collectText(autoButton).join(' ').includes('opencodeGo.autoSelect') && autoButton.props.disabled === false, '选择器菜单标题旁显示自动选择按钮')
+  pickerTarget.loadArgs.length = 0
+  autoButton.props.onClick()
+  await Promise.resolve()
+  await Promise.resolve()
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  check(pickerTarget.loadArgs.includes(true), '自动选择先强制刷新推荐结果')
+  check(pickerTarget.selectCalls.length === 2 && pickerTarget.selectCalls[1].sessionId === 'sess-1' && pickerTarget.selectCalls[1].provider === 'opencode-go' && pickerTarget.selectCalls[1].model === 'deepseek-v4.1-flash', '自动选择切到推荐路由并保留当前模型')
+  check(!manualSessions.has('sess-1') && pickerStates[0] === false, '自动选择成功后清除手动标记并关闭菜单')
+  // 无推荐结果时给出失败提示并保留原状态与手动标记
+  manualSessions.add('sess-1')
+  pickerStates[0] = true
+  pickerTarget.opencodeGoLoad = async () => ({ ...state, subscriptions, selection: null })
+  pickerTarget.currentModel = { provider: 'opencode-go-2', model: 'deepseek-v4.1-flash' }
+  const failedAutoMenu = renderPicker()?.props?.children?.[1]
+  const failedAutoButton = findByClass(failedAutoMenu, 'ogk_auto')
+  failedAutoButton.props.onClick()
+  await Promise.resolve()
+  await Promise.resolve()
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  const failedMenu = renderPicker()?.props?.children?.[1]
+  const failedAlert = findByClass(failedMenu, 'ogk_error')
+  check(failedAlert?.props?.children === 'opencodeGo.autoSelectUnavailable' && manualSessions.has('sess-1'), '无推荐结果时自动选择给出提示并保留原 Key 与手动标记')
   pickerTarget.currentModel = { provider: 'deepseek-account', model: 'deepseek-v4.1-flash' }
   pickerStates[0] = false
   check(renderPicker() === null, '切到其他供应商模型后立即隐藏 Key 选择器')
