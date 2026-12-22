@@ -67,22 +67,30 @@ const h = (type, props, ...children) => {
 
 try {
   // ---------- store helpers and free labels ----------
+  const storage = new Map()
+  const fakeLocalStorage = {
+    getItem: (key) => (storage.has(key) ? storage.get(key) : null),
+    setItem: (key, value) => { storage.set(key, String(value)) },
+    removeItem: (key) => { storage.delete(key) },
+  }
+  globalThis.localStorage = fakeLocalStorage
   const helperScopeTarget = {
     OPENCODE_GO_URL: '/__dsh-nevstop-lab-flavor/opencode-go',
     OPENCODE_GO_REFRESH_URL: '/__dsh-nevstop-lab-flavor/opencode-go/refresh',
     OPENCODE_GO_KEYS_URL: '/__dsh-nevstop-lab-flavor/opencode-go/keys',
     React: { useState: (value) => [value, () => {}], useEffect: () => {} },
     fetch: async () => ({ json: async () => ({ ok: true }) }),
+    localStorage: fakeLocalStorage,
   }
   const helperScope = scopeWith(helperScopeTarget)
   const storeBlock = sliceBetween(
-    '    const opencodeGoStore = {',
+    '    const OPENCODE_GO_CACHE_KEY =',
     '    // ---------- active-session dashboard',
   )
   const helpers = evaluate(
     storeBlock,
     helperScope,
-    '{ normalizeOpencodeGoState, isOpencodeGoRoute, opencodeGoModelInfo, modelDisplayName, opencodeGoAction, opencodeGoStore }',
+    '{ normalizeOpencodeGoState, applyOpencodeGoState, isOpencodeGoRoute, opencodeGoModelInfo, opencodeGoSubscriptionInfo, modelDisplayName, opencodeGoAction, opencodeGoStore }',
   )
   const state = helpers.normalizeOpencodeGoState({
     configured: true,
@@ -103,10 +111,27 @@ try {
   })
   check(state.subscriptions.length === 2 && state.selection.route === 'opencode-go-2' && state.thresholds.rolling === 10, 'normalize 保留订阅、推荐路由与门槛')
   check(helpers.isOpencodeGoRoute('opencode-go', state) && helpers.isOpencodeGoRoute('opencode-go-2', state) && !helpers.isOpencodeGoRoute('deepseek-account', state), '识别默认与额外 opencode-go 路由')
+  check(helpers.opencodeGoSubscriptionInfo('opencode-go-2', state)?.label === 'OpenCode Go 2', '按路由取得 Key 名称供余额卡片显示')
   check(helpers.opencodeGoModelInfo('opencode-go-2', 'beam-contributor', state)?.free === true, '额外路由也能查到免费模型元数据')
   check(helpers.modelDisplayName('opencode-go-2', { id: 'beam-contributor', name: 'Beam Contributor' }, state) === 'Beam Contributor (free)', '免费模型末尾追加 (free)')
   check(helpers.modelDisplayName('opencode-go', { id: 'deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash' }, state) === 'DeepSeek V4.1 Flash', '付费模型不加免费后缀')
   check(helpers.modelDisplayName('deepseek-account', { id: 'deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash' }, state) === 'DeepSeek V4.1 Flash', '其他 provider 不加免费后缀')
+  const rollingUsage = {
+    state: 'ready', stale: false, at: 123,
+    rolling: { remainingPercent: 88 }, weekly: { remainingPercent: 77 }, monthly: { remainingPercent: 66 },
+  }
+  helpers.applyOpencodeGoState({
+    ...state,
+    subscriptions: state.subscriptions.map((sub, index) => ({ ...sub, usage: index === 0 ? rollingUsage : null })),
+  })
+  const storedCache = fakeLocalStorage.getItem('dsh-nevstop-lab-flavor:opencode-go-state')
+  check(typeof storedCache === 'string' && storedCache.includes('"remainingPercent":88'), '成功用量写入浏览器状态缓存')
+  const recovered = helpers.normalizeOpencodeGoState({
+    ...state,
+    subscriptions: state.subscriptions.map((sub) => ({ ...sub, usage: { state: 'permission', at: 124 } })),
+  })
+  check(recovered.subscriptions[0].usage?.state === 'ready' && recovered.subscriptions[0].usage?.stale === true && recovered.subscriptions[0].usage?.rolling.remainingPercent === 88, '新查询失败时用上次成功用量回填圆环并标 stale')
+  check(recovered.subscriptions[1].usage?.state === 'permission', '从未成功过的 Key 保留失败状态，不伪造圆环数据')
   let actionRequest = null
   helperScopeTarget.fetch = async (url, init) => {
     actionRequest = { url, init }
@@ -175,8 +200,9 @@ try {
   for (const [index, row] of rows.entries()) {
     const rowChildren = childrenOf(row)
     check(rowChildren[0]?.type === OpencodeGoUsageRing, '第 ' + (index + 1) + ' 行最前是该 Key 的余额圆环')
-    check(rowChildren[1]?.type === 'input' && rowChildren[1].props.type === 'password', '圆环后紧接密钥输入框')
-    check(rowChildren[1].props.placeholder.includes(subscriptions[index].masked) || rowChildren[1].props.placeholder.includes('opencodeGo.keyPlaceholder'), '输入框占位显示脱敏 Key 或填写提示')
+    check(rowChildren[1]?.type === 'input' && rowChildren[1].props.type === 'text' && rowChildren[1].props.value === subscriptions[index].label, '圆环后是预填默认名的可编辑 Key 名称输入框')
+    check(rowChildren[2]?.type === 'input' && rowChildren[2].props.type === 'password', '名称输入框后是密钥输入框')
+    check(rowChildren[2].props.placeholder.includes(subscriptions[index].masked) || rowChildren[2].props.placeholder.includes('opencodeGo.keyPlaceholder'), '密钥输入框占位显示脱敏 Key 或填写提示')
     check(rowChildren.some((child) => child?.type === 'button' && child.props.children === 'opencodeGo.saveKey'), '每行有保存按钮')
   }
   const settingsText = collectText(settingsTree).join(' ')

@@ -298,9 +298,18 @@ try {
   const cacheAfterAdd = readFileSync(cacheFile, 'utf8')
   check(!stateText.includes('key-one') && !stateText.includes('key-two') && !cacheAfterAdd.includes('key-one') && !cacheAfterAdd.includes('key-two'), '新增后响应与缓存仍不含明文 Key')
 
+  const renamed = await service.saveKey({ id: 'key-2', label: '备用 Key' })
+  check(renamed.subscriptions.find((sub) => sub.id === 'key-2')?.label === '备用 Key', '已有 Key 可只修改显示名称')
+  check(host.setCalls.length === 1, '只改名不重新写入密钥')
+  check(host.value.providers['opencode-go-2']?.displayName === '备用 Key', '改名同步到额外 provider 路由显示名')
+  let badName = false
+  try { await service.saveKey({ id: 'key-2', label: 'bad\nname' }) } catch (error) { badName = error.message === 'invalid-name' }
+  check(badName, '含控制字符的 Key 名称被拒绝')
+
   const updated = await service.saveKey({ id: 'key-2', key: 'key-two-new' })
   check(host.refs.get('OPENCODE_GO_API_KEY_2') === 'key-two-new' && host.setCalls.length === 2, '更新已有 Key 覆盖同一凭据引用')
   check(updated.subscriptions.length === 2 && updated.selection?.route === 'opencode-go-2', '更新 Key 后重新查询并保持推荐路由正确')
+  check(updated.subscriptions.find((sub) => sub.id === 'key-2')?.label === '备用 Key', '只更新密钥时保留自定义名称')
   check(counts.some((request) => request.url === 'https://opencode.ai/zen/go/v1/usage' && request.headers.Authorization === 'Bearer key-two-new'), '更新后的新 Key 被立即用于用量查询')
 
   let locked = false
@@ -311,6 +320,14 @@ try {
   const afterRemove = host.updates[host.updates.length - 1]?.patch?.providers || {}
   check(!('opencode-go-2' in afterRemove) && 'opencode-go' in afterRemove, '删除额外 Key 同时清理对应 provider 路由')
   check(removed.selection?.route === 'opencode-go' && removed.selection.fallback === false, '删除后推荐路由回到剩余合格 Key')
+
+  const labelHost = makeHost()
+  const labelService = createOpencodeGoService(labelHost.ctx, { cacheFile: join(tempRoot, 'label.json'), fetch: makeFetch([]) })
+  const customLabel = await labelService.saveKey({ key: 'key-three', label: '团队 Key' })
+  const customSub = customLabel.subscriptions.find((sub) => sub.route === 'opencode-go-2')
+  check(customSub?.label === '团队 Key' && labelHost.host.value.providers['opencode-go-2']?.displayName === '团队 Key', '新增 Key 可使用自定义名称')
+  const labelRemoved = await labelService.removeKey('key-2')
+  check(labelRemoved.subscriptions.length === 1 && !('opencode-go-2' in labelHost.host.value.providers), '删除自定义名称 Key 清理路由')
 
   // ---------- thresholds, cache fallback, concurrency, error handling ----------
   const thresholdService = createOpencodeGoService(ctx, { cacheFile, now: () => 1500, fetch: makeFetch(counts) })
