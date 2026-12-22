@@ -190,7 +190,7 @@ try {
   componentTarget.OpencodeGoUsageRing = OpencodeGoUsageRing
   const ringUsage = {
     state: 'ready', stale: false, at: 1,
-    rolling: { remainingPercent: 95 }, weekly: { remainingPercent: 80 }, monthly: { remainingPercent: 60 },
+    rolling: { remainingPercent: 95 }, weekly: { remainingPercent: 80 }, monthly: { remainingPercent: 60, resetAt: '2027-01-15T03:40:30.000Z' },
   }
   const ring = OpencodeGoUsageRing({ usage: ringUsage })
   check(ring.type === 'span' && ring.props.title.includes('opencodeGo.ringTitle') && ring.props.title.includes('"rolling":95') && ring.props.title.includes('"monthly":60'), '三环提示显示 5 小时/周/月剩余')
@@ -206,7 +206,7 @@ try {
     {
       id: 'key-2', label: 'OpenCode Go 2', route: 'opencode-go-2', locked: false, configured: true, masked: 'oc_sk_…two',
       weight: 0.5,
-      usage: { ...ringUsage, rolling: { remainingPercent: 70 }, monthly: { remainingPercent: 90 } },
+      usage: { ...ringUsage, rolling: { remainingPercent: 70 }, monthly: { ...ringUsage.monthly, remainingPercent: 90 } },
     },
   ]
   state.subscriptions = subscriptions
@@ -397,6 +397,10 @@ try {
   const menuButtons = childrenOf(openMenu).filter((child) => child?.props?.role === 'menuitemradio')
   check(menuButtons.length === 2 && menuButtons[0]?.props?.['aria-checked'] === 'true' && menuButtons[1]?.props?.['aria-checked'] === 'false', '选择器菜单列出所有已配置 Key 并标记当前项')
   check(collectText(menuButtons[1]).join(' ').includes('opencodeGo.keyUsage'), '选择器菜单显示每个 Key 的三档余量')
+  const nameRow = findByClass(menuButtons[0], 'ogk_itemNameRow')
+  const periodNode = findByClass(menuButtons[0], 'ogk_itemPeriod')
+  check(childrenOf(nameRow)[0]?.props?.className === 'ogk_itemName' && childrenOf(nameRow)[1]?.props?.className === 'ogk_itemPeriod', 'Key 名称右侧紧跟订阅周期日期')
+  check(periodNode !== null && periodNode !== undefined && periodNode.props.title === 'opencodeGo.keyPeriodTitle' && collectText(periodNode).join(' ').includes('opencodeGo.keyPeriod'), '订阅周期显示月度额度重置日期')
   const scoresNode = childrenOf(menuButtons[0]).flatMap(function walk(node) { return Array.isArray(node?.props?.children) ? [node, ...node.props.children.flatMap(walk)] : [node] }).find((node) => node?.props?.className === 'ogk_itemScores')
   check(scoresNode !== null && scoresNode !== undefined && collectText(scoresNode).join(' ').includes('opencodeGo.keyScores'), '选择器菜单显示余额分、到期分与综合分')
   check(collectText(scoresNode ?? {}).join(' ').includes('"weight":"1"'), '选择器评分行显示加权系数')
