@@ -418,6 +418,13 @@ try {
   })
   await handleOpencodeGoKeys({ saveKey: async () => { throw new Error('invalid-key') } }, withBody('{"action":"save","key":"x"}'), res)
   check(routeStatus === 400 && routeBody?.error === 'invalid-key', 'Key 管理路由映射 invalid-key 为 400')
+  routeStatus = 0
+  routeBody = null
+  let capturedSave = null
+  await handleOpencodeGoKeys({ saveKey: async (input) => { capturedSave = input; return { subscriptions: [] } } }, withBody('{"action":"save","label":"我的 Key","key":"secret"}'), res)
+  check(routeStatus === 200 && capturedSave?.label === '我的 Key' && capturedSave?.key === 'secret', 'Key 管理路由把 label 转发给 saveKey')
+  await handleOpencodeGoKeys({ removeKey: async () => { throw new Error('invalid-name') } }, withBody('{"action":"remove","id":"x"}'), res)
+  check(routeStatus === 400 && routeBody?.error === 'invalid-name', 'Key 管理路由映射 invalid-name 为 400')
   check(OPENCODE_GO_ROUTE.endsWith('/opencode-go') && OPENCODE_GO_REFRESH_ROUTE.endsWith('/refresh') && OPENCODE_GO_KEYS_ROUTE.endsWith('/keys'), '路由常量稳定')
 } finally {
   rmSync(tempRoot, { recursive: true, force: true })
