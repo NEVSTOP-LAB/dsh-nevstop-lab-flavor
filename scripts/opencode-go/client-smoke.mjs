@@ -112,7 +112,8 @@ try {
   })
   check(state.subscriptions.length === 2 && state.selection.route === 'opencode-go-2' && state.thresholds.rolling === 10, 'normalize 保留订阅、推荐路由与门槛')
   check(helpers.isOpencodeGoRoute('opencode-go', state) && helpers.isOpencodeGoRoute('opencode-go-2', state) && !helpers.isOpencodeGoRoute('deepseek-account', state), '识别默认与额外 opencode-go 路由')
-  check(helpers.opencodeGoSubscriptionInfo('opencode-go-2', state)?.label === 'OpenCode Go 2', '按路由取得 Key 名称供余额卡片显示')
+  check(helpers.opencodeGoSubscriptionInfo('opencode-go-2', state)?.label === 'OpenCode Go 2', '按路由取得 Key 名称供手动选择器显示')
+  check(!source.includes('ring.goKeyName') && !source.includes('dbc_goKey') && !source.includes('goKeyName'), '余额卡片不再显示 OpenCode Go Key 名称')
   check(helpers.opencodeGoModelInfo('opencode-go-2', 'beam-contributor', state)?.free === true, '额外路由也能查到免费模型元数据')
   check(helpers.modelDisplayName('opencode-go-2', { id: 'beam-contributor', name: 'Beam Contributor' }, state) === 'Beam Contributor (free)', '免费模型末尾追加 (free)')
   check(helpers.modelDisplayName('opencode-go', { id: 'deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash' }, state) === 'DeepSeek V4.1 Flash', '付费模型不加免费后缀')
@@ -232,6 +233,7 @@ try {
     opencodeGoLoad: async () => { watchTarget.loadCalls += 1; return watchTarget.loadState },
     refreshCatalogCache: async () => { watchTarget.catalogRefreshes += 1 },
     selectSessionModel: async (request) => { watchTarget.selectCalls.push(request); return { ok: true } },
+    opencodeGoManualSessions: new Set(),
     requestAnimationFrame: undefined,
     setTimeout,
     clearTimeout,
@@ -263,6 +265,11 @@ try {
   watchTarget.listener?.()
   await new Promise((resolve) => setTimeout(resolve, 30))
   check(watchTarget.selectCalls.length === 2 && watchTarget.selectCalls[1].sessionId === 'sess-2' && watchTarget.selectCalls[1].provider === 'opencode-go-2', '下一个新会话重新选择推荐路由')
+  watchTarget.opencodeGoManualSessions.add('sess-manual')
+  watchTarget.currentSummary = { id: 'sess-manual', blank: true }
+  watchTarget.listener?.()
+  await new Promise((resolve) => setTimeout(resolve, 30))
+  check(watchTarget.selectCalls.length === 2, '手动切换过的空白会话不被自动选路覆盖')
   cleanup()
   watchTarget.currentSummary = { id: 'sess-3', blank: true }
   watchTarget.listener?.()
@@ -294,6 +301,73 @@ try {
   const badgeText = collectText(VersionBadge({ config: { update: {} }, save: () => {} })).join(' ')
   check(badgeText.includes('v' + packageVersion) && badgeText.includes('update.check'), '插件管理接口缺失时版本行从 Host 本地包版本显示 v' + packageVersion)
   check(!badgeText.includes('update.unknown'), '有本地包版本时不显示版本未知')
+
+  // ---------- independent OpenCode Go key picker ----------
+  const manualSessions = new Set()
+  const pickerStates = []
+  const pickerRefs = []
+  let pickerStateIndex = 0
+  let pickerRefIndex = 0
+  const pickerTarget = {
+    React: {
+      useState: (initial) => {
+        const index = pickerStateIndex++
+        if (!(index in pickerStates)) pickerStates[index] = typeof initial === 'function' ? initial() : initial
+        return [pickerStates[index], (next) => { pickerStates[index] = typeof next === 'function' ? next(pickerStates[index]) : next }]
+      },
+      useRef: (initial) => {
+        const index = pickerRefIndex++
+        if (!(index in pickerRefs)) pickerRefs[index] = { current: initial }
+        return pickerRefs[index]
+      },
+      useEffect: () => {},
+      useLayoutEffect: () => {},
+    },
+    h,
+    jsxs: h,
+    t: (key, vars) => key + (vars === undefined ? '' : ' ' + JSON.stringify(vars)),
+    useOpencodeGoState: () => ({ ...state, subscriptions }),
+    useOpencodeGoCurrentModel: () => pickerTarget.currentModel,
+    isOpencodeGoRoute: helpers.isOpencodeGoRoute,
+    opencodeGoSubscriptionInfo: helpers.opencodeGoSubscriptionInfo,
+    opencodeGoLoad: async () => ({ ...state, subscriptions }),
+    selectSessionModel: async (request) => { pickerTarget.selectCalls.push(request); return { ok: true } },
+    opencodeGoManualSessions: manualSessions,
+    require: (name) => (name === 'react-dom' ? { createPortal: (node) => node } : {}),
+    document: { body: {}, addEventListener() {}, removeEventListener() {} },
+    pickerState: null,
+    currentModel: { provider: 'deepseek-account', model: 'deepseek-v4.1-flash' },
+    selectCalls: [],
+  }
+  const pickerScope = scopeWith(pickerTarget)
+  const pickerSource = sliceBetween('    function OpenCodeGoKeyPicker({ context, sessionId }) {', '    function MountedOpenCodeGoKeyPicker({ context, sessionId }) {')
+  const OpenCodeGoKeyPicker = evaluate(pickerSource, pickerScope, 'OpenCodeGoKeyPicker')
+  const renderPicker = () => {
+    pickerStateIndex = 0
+    pickerRefIndex = 0
+    return OpenCodeGoKeyPicker({ context: {}, sessionId: 'sess-1' })
+  }
+  check(renderPicker() === null, '非 OpenCode Go 路由不显示 Key 选择器')
+  pickerTarget.currentModel = { provider: 'opencode-go', model: 'deepseek-v4.1-flash' }
+  pickerStates.length = 0
+  const pickerRoot = renderPicker()
+  const pickerTrigger = pickerRoot?.props?.children?.[0]
+  check(pickerRoot?.props?.className === 'ogk_root' && pickerTrigger?.props?.className === 'ogk_trigger', 'OpenCode Go 路由显示独立 Key 选择器')
+  check(pickerTrigger?.props?.['aria-label']?.includes('OpenCode Go') && childrenOf(pickerTrigger).some((child) => child?.props?.children === 'OpenCode Go'), '选择器按钮显示当前 Key 名称')
+  pickerTrigger.props.onClick()
+  const openMenu = renderPicker()?.props?.children?.[1]
+  const menuButtons = childrenOf(openMenu).filter((child) => child?.props?.role === 'menuitemradio')
+  check(menuButtons.length === 2 && menuButtons[0]?.props?.['aria-checked'] === 'true' && menuButtons[1]?.props?.['aria-checked'] === 'false', '选择器菜单列出所有已配置 Key 并标记当前项')
+  check(collectText(menuButtons[1]).join(' ').includes('opencodeGo.keyUsage'), '选择器菜单显示每个 Key 的三档余量')
+  menuButtons[1].props.onClick()
+  await Promise.resolve()
+  await Promise.resolve()
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  check(pickerTarget.selectCalls.length === 1 && pickerTarget.selectCalls[0].sessionId === 'sess-1' && pickerTarget.selectCalls[0].provider === 'opencode-go-2' && pickerTarget.selectCalls[0].model === 'deepseek-v4.1-flash', '手动切换只改变 provider 路由并保留当前模型')
+  check(manualSessions.has('sess-1'), '手动切换后标记会话防止自动选路覆盖')
+  pickerTarget.currentModel = { provider: 'deepseek-account', model: 'deepseek-v4.1-flash' }
+  pickerStates[0] = false
+  check(renderPicker() === null, '切到其他供应商模型后立即隐藏 Key 选择器')
 } catch (error) {
   failures.push('smoke threw: ' + (error && error.stack ? error.stack : String(error)))
 }

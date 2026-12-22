@@ -227,12 +227,27 @@ try {
     makeSub('tie-lower-week', 'opencode-go-2', freshUsage(50, 30, 70)),
     makeSub('tie-lower-rolling', 'opencode-go-3', freshUsage(15, 40, 70)),
   ]
-  check(selectOpencodeGoSubscription(ties)?.subscriptionId === 'tie-lower-rolling', '月余量平手时比较周余量')
+  check(selectOpencodeGoSubscription(ties)?.subscriptionId === 'tie-lower-week', '综合分按 60% 月 + 25% 周 + 15% 的 5 小时余量加权求和')
   const rollingTie = [
     makeSub('roll-a', 'opencode-go-2', freshUsage(50, 40, 70)),
     makeSub('roll-b', 'opencode-go-3', freshUsage(60, 40, 70)),
   ]
-  check(selectOpencodeGoSubscription(rollingTie)?.subscriptionId === 'roll-b', '月/周平手时比较 5 小时余量')
+  check(selectOpencodeGoSubscription(rollingTie)?.subscriptionId === 'roll-b', '同月/周下 5 小时余量更高的 Key 综合分更高')
+  const fixedNow = Date.parse('2026-12-20T00:00:00.000Z')
+  const usageAtOffsets = (r, w, m, rollingHours, weeklyDays, monthlyDays) => ({
+    rolling: { remainingPercent: r, status: 'ok', resetAt: new Date(fixedNow + rollingHours * 3600 * 1000).toISOString() },
+    weekly: { remainingPercent: w, status: 'ok', resetAt: new Date(fixedNow + weeklyDays * 24 * 3600 * 1000).toISOString() },
+    monthly: { remainingPercent: m, status: 'ok', resetAt: new Date(fixedNow + monthlyDays * 24 * 3600 * 1000).toISOString() },
+  })
+  const expiringSoon = makeSub('expiring-soon', 'opencode-go-2', usageAtOffsets(60, 60, 60, 1, 1, 3))
+  const expiringLater = makeSub('expiring-later', 'opencode-go-3', usageAtOffsets(65, 65, 65, 4, 6, 27))
+  const expiryChoice = selectOpencodeGoSubscription([expiringLater, expiringSoon], undefined, fixedNow)
+  check(expiryChoice?.subscriptionId === 'expiring-soon', '余额接近时更接近重置的 Key 获得到期加权')
+  check(expiryChoice?.expiryScore > 80 && expiryChoice?.balanceScore === 60, '选路结果携带余额分与到期分')
+  const clearBalanceLead = makeSub('clear-lead', 'opencode-go-3', usageAtOffsets(80, 80, 80, 4, 6, 27))
+  check(selectOpencodeGoSubscription([clearBalanceLead, expiringSoon], undefined, fixedNow)?.subscriptionId === 'clear-lead', '余额差距较大时仍优先余额更高者')
+  const unknownReset = makeSub('unknown-reset', 'opencode-go-3', freshUsage(60, 60, 60))
+  check(selectOpencodeGoSubscription([unknownReset, expiringSoon], undefined, fixedNow)?.subscriptionId === 'expiring-soon', '缺失重置时间不获得到期加权')
   const boundary = [makeSub('boundary', 'opencode-go-2', freshUsage(10, 10, 1))]
   const boundaryChoice = selectOpencodeGoSubscription(boundary)
   check(boundaryChoice?.subscriptionId === 'boundary' && boundaryChoice.fallback === false, '短窗口余量等于门槛仍合格')
