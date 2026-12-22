@@ -73,6 +73,7 @@
 
 - `scripts/opencode-go/verify.mjs`：目录解析、免费判定、价格/额度/推理映射、provider profile 字段、余额与到期加权评分/平手/兜底/门槛、Key 加权系数默认值与范围校验、只改系数不重写密钥、系数影响排序、缓存持久化、多 Key 凭据隔离、Key 默认/自定义名称与只改名/系数保存、路由增删、缓存回退、并发去重与同源保护；
 - `scripts/opencode-go/client-smoke.mjs`：免费后缀、设置页 Key 行顺序（圆环→名称→密钥→系数）、浏览器状态缓存与失败时保留上次圆环、新会话自动切到推荐路由且每个空白会话只生效一次、手动选择器仅在 OpenCode Go 路由下显示并保留模型 id、选择器评分行含系数且与 Host 同公式、加权系数默认 1 并限制 0–10、缺失 resetAt 的到期分为 0、用量不可用的 Key 不显示分数、手动切换后的空白会话不被自动覆盖、余额卡片不含 Key 名称；
+- 客户端启动回归：预置 `localStorage` 缓存后初始化 OpenCode Go 状态块，确认权重/评分常量先于缓存 hydration 初始化（避免 `ReferenceError: Cannot access 'OPENCODE_GO_DEFAULT_WEIGHT' before initialization`）并恢复缓存中的加权系数；
 - 真实 Web 界面已验证：设置页刷新按钮、Key 行绿色三环与脱敏占位、添加/删除 Key、模型菜单与输入区免费标记、余额卡片价格/额度/提醒、新建空白会话触发刷新与选路；
 - DSH Desktop 的 `dsh-app://app` 请求由主进程校验 Origin 后删除 Origin/Host/Cookie，并注入桌面会话 Cookie 转发到 Host；写入路由接受无 Origin 的已认证桌面请求，同时拒绝外部 http(s) 跨站 Origin；反向代理按 `X-Forwarded-Host` 校验；
 - Node 默认 250ms Happy Eyeballs 窗口在部分网络下会让 `opencode.ai` 模型请求 `ETIMEDOUT`，Host 服务首次创建时按需把地址尝试窗口提高到 3000ms；

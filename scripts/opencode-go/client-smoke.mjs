@@ -88,6 +88,32 @@ try {
     '    const OPENCODE_GO_CACHE_KEY =',
     '    // ---------- active-session dashboard',
   )
+  const warmStorage = new Map()
+  const warmLocalStorage = {
+    getItem: (key) => (warmStorage.has(key) ? warmStorage.get(key) : null),
+    setItem: (key, value) => { warmStorage.set(key, String(value)) },
+    removeItem: (key) => { warmStorage.delete(key) },
+  }
+  warmLocalStorage.setItem('dsh-nevstop-lab-flavor:opencode-go-state', JSON.stringify({
+    version: 1,
+    state: {
+      configured: true, status: 'ready', models: [{ id: 'deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash', free: false }],
+      subscriptions: [{ id: 'default', route: 'opencode-go', label: 'OpenCode Go', locked: true, configured: true, weight: 0.5, usage: null }],
+      selection: null, thresholds: { rolling: 10, weekly: 10 }, fetchedAt: 1, appliedAt: 2, error: null,
+    },
+  }))
+  const warmScopeTarget = { ...helperScopeTarget, localStorage: warmLocalStorage }
+  const warmScope = scopeWith(warmScopeTarget)
+  let warmHydrated = null
+  globalThis.localStorage = warmLocalStorage
+  try {
+    warmHydrated = evaluate(storeBlock, warmScope, '{ opencodeGoStore }')
+  } catch (error) {
+    failures.push('已有缓存初始化失败: ' + (error && error.message ? error.message : String(error)))
+  } finally {
+    globalThis.localStorage = fakeLocalStorage
+  }
+  check(warmHydrated?.opencodeGoStore?.state?.subscriptions?.[0]?.weight === 0.5, '已有浏览器缓存时客户端初始化成功并恢复加权系数')
   const helpers = evaluate(
     storeBlock,
     helperScope,
