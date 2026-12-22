@@ -241,6 +241,32 @@ try {
   watchTarget.listener?.()
   await new Promise((resolve) => setTimeout(resolve, 20))
   check(watchTarget.selectCalls.length === 2, '卸载后不再触发新会话选路')
+
+  // ---------- version badge from host-read local package.json ----------
+  const badgeTarget = {
+    React: {
+      useState: (initial) => [typeof initial === 'function' ? initial() : initial, () => {}],
+      useEffect: () => {},
+    },
+    h,
+    t: (key, vars) => key + (vars === undefined ? '' : ' ' + JSON.stringify(vars)),
+    styles: { versionBadge: {}, versionText: {}, versionButton: {} },
+    useMachineInfo: () => ({ hostname: 'test-host', pluginVersion: '0.18.5' }),
+    pluginManagerApi: null,
+    parseSemver: () => null,
+    compareSemver: () => 0,
+    newestVersionName: () => '',
+    unwrapRemoteResult: (value) => value,
+    PLUGIN_PACKAGE: 'dsh-nevstop-lab-flavor',
+    PLUGIN_REPO: 'NEVSTOP-LAB/dsh-nevstop-lab-flavor',
+    PLUGIN_GIT_SPEC: 'git+https://github.com/NEVSTOP-LAB/dsh-nevstop-lab-flavor.git',
+  }
+  const badgeScope = scopeWith(badgeTarget)
+  const badgeSource = sliceBetween('    function VersionBadge({ config, save }) {', '    function opencodeGoRingColor(percent) {')
+  const VersionBadge = evaluate(badgeSource, badgeScope, 'VersionBadge')
+  const badgeText = collectText(VersionBadge({ config: { update: {} }, save: () => {} })).join(' ')
+  check(badgeText.includes('v0.18.5') && badgeText.includes('update.check'), '插件管理接口缺失时版本行从 Host 本地包版本显示 v0.18.5')
+  check(!badgeText.includes('update.unknown'), '有本地包版本时不显示版本未知')
 } catch (error) {
   failures.push('smoke threw: ' + (error && error.stack ? error.stack : String(error)))
 }

@@ -26,6 +26,7 @@ import {
   parseOpencodeGoUsage,
 } from '../../lib/opencode-go/index.js'
 import { sameOrigin } from '../../lib/same-origin.js'
+import { readPluginVersion } from '../../lib/plugin-version.js'
 
 const fixture = readFileSync(new URL('./fixtures/models.json', import.meta.url), 'utf8')
 const failures = []
@@ -148,6 +149,10 @@ function makeFetch(counters, options = {}) {
 }
 
 try {
+  const packageVersion = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version
+  check(await readPluginVersion() === packageVersion, '从本地插件 package.json 读取当前版本')
+  check(await readPluginVersion(new URL('../../README.md', import.meta.url)) === '', '非 package.json 文件返回空版本')
+
   // ---------- pure parsing and profile mapping ----------
   const models = parseOpencodeGoModels(fixture)
   check(models.length === 6, '只保留去重后的 6 个文本模型')
