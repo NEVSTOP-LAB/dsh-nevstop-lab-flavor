@@ -396,6 +396,78 @@ try {
   pickerTarget.currentModel = { provider: 'deepseek-account', model: 'deepseek-v4.1-flash' }
   pickerStates[0] = false
   check(renderPicker() === null, '切到其他供应商模型后立即隐藏 Key 选择器')
+
+  // ---------- settings provider dropdowns only offer opencode-go ----------
+  const catalog = {
+    groups: [
+      { id: 'deepseek-api', name: 'DeepSeek API', models: [{ id: 'deepseek-v4.1-flash', name: 'DeepSeek-V4.1-Flash' }] },
+      { id: 'opencode-go', name: 'opencode-go', models: [{ id: 'deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash 1214' }] },
+      { id: 'opencode-go-2', name: 'opencode-go-2', models: [{ id: 'glm-5.3', name: 'GLM-5.3' }] },
+      { id: 'deepseek-account', name: 'DeepSeek 账号', models: [{ id: 'deepseek-v4.1-flash', name: 'DeepSeek-V4.1-Flash' }] },
+    ],
+  }
+  const pickersTarget = {
+    React: { useState: (initial) => [typeof initial === 'function' ? initial() : initial, () => {}], useEffect: () => {} },
+    h,
+    t: (key, vars) => key + (vars === undefined ? '' : ' ' + JSON.stringify(vars)),
+    styles: { config: {}, keyRow: {}, keyName: {}, keyHint: {}, select: {}, note: {} },
+    isOpencodeGoRoute: helpers.isOpencodeGoRoute,
+    modelDisplayName: helpers.modelDisplayName,
+    save: (next) => { pickersTarget.saved = next },
+    saved: null,
+    useModelCatalog: () => pickersTarget.catalog,
+    useOpencodeGoState: () => ({ ...state, subscriptions }),
+    catalog,
+  }
+  const pickersScope = scopeWith(pickersTarget)
+  const pickerHelpers = evaluate(
+    sliceBetween('    function opencodeGoPickerGroups(groups, opencodeGoState) {', '    // ---------- active-session dashboard'),
+    pickersScope,
+    '{ opencodeGoPickerGroups }',
+  )
+  pickersTarget.opencodeGoPickerGroups = pickerHelpers.opencodeGoPickerGroups
+  const defaultPickerScope = scopeWith(pickersTarget)
+  const renderDefaultModelPicker = evaluate(
+    sliceBetween('    function renderDefaultModelPicker(config, catalog, opencodeGo) {', '    const SETTINGS_RESPONSIVE_CSS ='),
+    defaultPickerScope,
+    'renderDefaultModelPicker',
+  )
+  const memoPickerScope = scopeWith(pickersTarget)
+  const MemoModelPicker = evaluate(
+    sliceBetween('    function MemoModelPicker(props) {', '    /** 面板底部的内联设置抽屉'),
+    memoPickerScope,
+    'MemoModelPicker',
+  )
+  const optionTexts = (node, value) => {
+    const found = []
+    const walk = (current) => {
+      if (current === null || current === undefined || typeof current !== 'object') return
+      if (Array.isArray(current)) { current.forEach(walk); return }
+      if (current.type === 'select' && current.props?.value === value) {
+        const collect = (child) => {
+          if (Array.isArray(child)) { child.forEach(collect); return }
+          if (child?.type === 'option') found.push(child.props)
+        }
+        collect(current.props?.children)
+      }
+      childrenOf(current).forEach(walk)
+    }
+    walk(node)
+    return found
+  }
+  const defaultTree = renderDefaultModelPicker({ defaultModel: { provider: 'opencode-go-2', model: 'glm-5.3' } }, catalog, { state: 'ready' })
+  const defaultProviders = optionTexts(defaultTree, 'opencode-go-2')
+  check(defaultProviders.length === 2 && defaultProviders[0].value === '' && defaultProviders[1].value === 'opencode-go' && defaultProviders[1].children === 'opencode-go', '新会话默认模型供应商下拉只列未选择与 opencode-go')
+  check(collectText(defaultTree).join(' ').includes('opencodeGo.keyScores') === false && !collectText(defaultTree).join(' ').includes('DeepSeek API'), '默认模型下拉不显示其他 provider')
+  const legacyDefault = renderDefaultModelPicker({ defaultModel: { provider: 'deepseek-api', model: 'deepseek-v4.1-flash' } }, catalog, { state: 'ready' })
+  const legacyProviders = optionTexts(legacyDefault, 'deepseek-api')
+  check(legacyProviders.some((option) => option.value === 'deepseek-api') && collectText(legacyDefault).join(' ').includes('defaultModel.openOnly'), '已保存的其他供应商原值保留显示并提示改选 opencode-go')
+  const memoTree = MemoModelPicker({ config: { memo: { extractProvider: 'opencode-go', extractModel: 'glm-5.3' }, defaultModel: { provider: 'opencode-go', model: 'deepseek-v4.1-flash' } } })
+  const memoProviders = optionTexts(memoTree, 'opencode-go')
+  check(memoProviders.length === 2 && memoProviders[0].value === '' && memoProviders[1].value === 'opencode-go', '备忘录提取供应商下拉只列跟随默认模型与 opencode-go')
+  check(collectText(memoTree).join(' ').includes('glm-5.3') || optionTexts(memoTree, 'glm-5.3').length > 0, '额外路由的模型合并进 opencode-go 模型下拉')
+  const legacyMemo = MemoModelPicker({ config: { memo: { extractProvider: 'deepseek-account', extractModel: 'deepseek-v4.1-flash' }, defaultModel: { provider: '', model: '' } } })
+  check(optionTexts(legacyMemo, 'deepseek-account').some((option) => option.value === 'deepseek-account') && collectText(legacyMemo).join(' ').includes('defaultModel.openOnly'), '备忘录旧的其他供应商原值保留并提示改选')
 } catch (error) {
   failures.push('smoke threw: ' + (error && error.stack ? error.stack : String(error)))
 }
