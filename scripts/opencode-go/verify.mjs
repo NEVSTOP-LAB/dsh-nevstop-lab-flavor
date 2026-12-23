@@ -16,6 +16,7 @@ import {
   OPENCODE_GO_BASE_URL,
   OPENCODE_GO_MODELS_URL,
   buildOpencodeGoProfile,
+  effectiveOpencodeGoRemaining,
   evaluateOpencodeGoSubscriptions,
   normalizeOpencodeGoPolicy,
   normalizeOpencodeGoTier,
@@ -36,6 +37,7 @@ import {
 } from '../../lib/opencode-go/index.js'
 import { sameOrigin } from '../../lib/same-origin.js'
 import { readPluginVersion } from '../../lib/plugin-version.js'
+import { createReader } from '../../lib/balance/adapters.js'
 
 const fixture = readFileSync(new URL('./fixtures/models.json', import.meta.url), 'utf8')
 const failures = []
@@ -290,8 +292,24 @@ try {
     makeSub('valid-reset', 'opencode-go-3', cycleUsage(100, 100, 100)),
   ], {}, fixedNow)?.subscriptionId === 'valid-reset', '缺失重置时间不获得提前消耗额度')
 
+  const capped = effectiveOpencodeGoRemaining(99, 99, 1)
+  check(Math.abs(capped.rolling - 5) < 1e-9 && Math.abs(capped.weekly - 2) < 1e-9 && Math.abs(capped.monthly - 1) < 1e-9, '周真实剩余被月总额度封顶，5 小时同时被周与月封顶')
+  const scaled = effectiveOpencodeGoRemaining(60, 60, 40)
+  check(Math.abs(scaled.rolling - 60) < 1e-9 && Math.abs(scaled.weekly - 60) < 1e-9 && scaled.monthly === 40, '按占月额度比例折算，不把周/5 小时百分比直接与月百分比取最小')
+  const missingCapped = effectiveOpencodeGoRemaining(100, null, 100)
+  check(missingCapped.rolling === null && missingCapped.weekly === null && missingCapped.monthly === 100, '父窗口缺失时不伪造真实剩余')
+  const screenshotChoice = selectOpencodeGoSubscription([
+    makeSub('main-key', 'opencode-go-2', cycleUsage(99, 51, 63)),
+    makeSub('nevstop', 'opencode-go-3', cycleUsage(99, 99, 1)),
+  ], {}, fixedNow)
+  const constrainedRow = evaluateOpencodeGoSubscriptions([
+    makeSub('nevstop', 'opencode-go-3', cycleUsage(99, 99, 1)),
+  ], {}, fixedNow)[0]
+  check(constrainedRow.realRemaining.weekly === 2 && constrainedRow.realRemaining.rolling === 5 && constrainedRow.percentOk === false, '截图同款 nevstop 按真实周/5 小时余量判为不达门槛')
+  check(screenshotChoice?.subscriptionId === 'main-key', '周原始剩余很高但月总额度几乎耗尽时不再被优先选中')
+
   const flashChoice = selectOpencodeGoSubscription([makeSub('flash-key', 'opencode-go-2', cycleUsage(100, 100, 2))], { model: flashModel }, fixedNow)
-  check(flashChoice?.amounts.mode === 'paid' && flashChoice.amounts.allowance === 100 && flashChoice.amounts.remaining?.monthly === 2 && flashChoice.amounts.remaining?.weekly === 50 && flashChoice.amounts.remaining?.rolling === 20 && flashChoice.amounts.pass === true, '按 Go 档位月额度与 20%/50%/100% 窗口比例换算剩余金额')
+  check(flashChoice?.amounts.mode === 'paid' && flashChoice.amounts.allowance === 100 && flashChoice.amounts.remaining?.monthly === 2 && flashChoice.amounts.remaining?.weekly === 2 && flashChoice.amounts.remaining?.rolling === 2 && flashChoice.amounts.pass === true, '按 Go 档位月额度与真实剩余比例换算三档实际可用金额')
   check(flashChoice?.modelId === 'deepseek-v4.1-flash' && flashChoice?.tier === 'go', '选路结果携带模型与档位口径')
   const proChoice = selectOpencodeGoSubscription([makeSub('flash-key', 'opencode-go-2', cycleUsage(100, 100, 2))], { model: proModel }, fixedNow)
   check(proChoice === null, '任一窗口剩余金额低于门槛时不参与自动选路（硬门槛返回无推荐）')
@@ -317,7 +335,7 @@ try {
   ], { model: proModel, thresholds: { rolling: 10, weekly: 80 } }, fixedNow)
   check(fallbackByAmount?.subscriptionId === 'percent-blocked' && fallbackByAmount.fallback === true && fallbackByAmount.reason === 'no-eligible', '无合格 Key 时只在金额达标的新鲜 Key 中按落后度兜底')
 
-  const boundary = [makeSub('boundary', 'opencode-go-2', cycleUsage(10, 10, 1))]
+  const boundary = [makeSub('boundary', 'opencode-go-2', cycleUsage(10, 10, 20))]
   const boundaryChoice = selectOpencodeGoSubscription(boundary, {}, fixedNow)
   check(boundaryChoice?.subscriptionId === 'boundary' && boundaryChoice.fallback === false, '短窗口余量等于门槛仍合格')
   const stale = selectOpencodeGoSubscription([
@@ -334,6 +352,28 @@ try {
   check(limited?.fallback === true, 'rate-limited 状态使 Key 不合格')
   const weightedOutOfRange = evaluateOpencodeGoSubscriptions([makeSub('over', 'opencode-go-2', cycleUsage(), { weight: 99 })], {}, fixedNow)[0]
   check(weightedOutOfRange.weight === MAX_KEY_WEIGHT, '超出范围的权重限制在 0–10')
+
+  const balanceReader = createReader({
+    get(name) {
+      if (name === 'llm') {
+        return {
+          listConfigurableProviders: () => [{ provider: 'opencode-go', settingsNs: 'opencode-go', settingsPath: [] }],
+          listProviders: () => [{ id: 'opencode-go' }],
+        }
+      }
+      if (name === 'settings') {
+        return { describe: () => [{ ns: 'opencode-go', value: { baseURL: 'https://opencode.ai', apiKeyEnv: 'OPENCODE_GO_API_KEY' } }] }
+      }
+      if (name === 'credentials') return { resolve: async () => ({ value: 'test-key' }) }
+      return null
+    },
+  }, {
+    fetch: async () => jsonResponse({ usage: { rolling: { percent: 1 }, weekly: { percent: 1 }, monthly: { percent: 99 } } }),
+    now: () => 123,
+  })
+  const balanceState = await balanceReader.get('opencode-go')
+  const balanceValues = balanceState.wallets.map((row) => Number(row.total))
+  check(balanceState.state === 'ready' && balanceState.kind === 'usage-percent' && balanceValues.join(',') === '5,2,1', '输入区余额圆环接口返回 5 小时/周/月真实剩余')
 
   // ---------- host service: default key, models, prices, provider route ----------
   const cacheFile = join(tempRoot, 'cache', 'opencode-go.json')

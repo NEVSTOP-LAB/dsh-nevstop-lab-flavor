@@ -117,7 +117,7 @@ try {
   const helpers = evaluate(
     storeBlock,
     helperScope,
-    '{ normalizeOpencodeGoState, applyOpencodeGoState, isOpencodeGoRoute, opencodeGoModelInfo, opencodeGoSubscriptionInfo, modelDisplayName, opencodeGoAction, opencodeGoStore, opencodeGoWeightOf, opencodeGoTierOf, opencodeGoPolicyOf, opencodeGoProgressOf, opencodeGoSubscriptionPace, OPENCODE_GO_TIERS }',
+    '{ normalizeOpencodeGoState, applyOpencodeGoState, isOpencodeGoRoute, opencodeGoModelInfo, opencodeGoSubscriptionInfo, modelDisplayName, opencodeGoAction, opencodeGoStore, opencodeGoWeightOf, opencodeGoTierOf, opencodeGoPolicyOf, opencodeGoProgressOf, opencodeGoRealRemaining, opencodeGoSubscriptionPace, OPENCODE_GO_TIERS }',
   )
   const state = helpers.normalizeOpencodeGoState({
     configured: true,
@@ -162,6 +162,22 @@ try {
   check(Math.abs(scoreA.deficit.monthly - (2 / 3 * 100 - 60)) < 1e-9 && Math.abs(scoreA.score - (0.7 * scoreA.deficit.monthly + 0.3 * scoreA.deficit.weekly)) < 1e-9, '客户端综合落后度按 70% 月 + 30% 周计算')
   check(Math.abs(scoreA.ratio - 0.9) < 1e-9, '客户端比例 = 月已用 ÷ 月应耗')
   check(scoreA.amounts.mode === 'paid' && scoreA.amounts.allowance === 100 && Math.abs(scoreA.amounts.remaining.monthly - 40) < 1e-9 && Math.abs(scoreA.amounts.remaining.weekly - 25) < 1e-9 && Math.abs(scoreA.amounts.remaining.rolling - 12) < 1e-9 && scoreA.amounts.pass === true, '客户端按模型月额度与 20%/50%/100% 换算剩余金额')
+  const constrainedSub = {
+    ...scoreSub,
+    usage: {
+      ...scoreSub.usage,
+      rolling: { ...scoreSub.usage.rolling, remainingPercent: 99 },
+      weekly: { ...scoreSub.usage.weekly, remainingPercent: 99 },
+      monthly: { ...scoreSub.usage.monthly, remainingPercent: 1 },
+    },
+  }
+  const constrainedPace = helpers.opencodeGoSubscriptionPace(constrainedSub, paceState, fixedNow, 'deepseek-v4.1-flash')
+  check(Math.abs(constrainedPace.realRemaining.rolling - 5) < 1e-9 && Math.abs(constrainedPace.realRemaining.weekly - 2) < 1e-9 && constrainedPace.realRemaining.monthly === 1, '客户端 5 小时/周真实剩余被月总额度封顶')
+  check(Math.abs(constrainedPace.used.weekly - 98) < 1e-9 && Math.abs(constrainedPace.used.monthly - 99) < 1e-9, '客户端流速行改用真实已用百分比')
+  const constrainedExpected = 0.7 * ((2 / 3) * 100 - 99) + 0.3 * ((4 / 7) * 100 - 98)
+  check(Math.abs(constrainedPace.score - constrainedExpected) < 1e-9 && constrainedPace.score < -19, '月额度接近耗尽时周原始高剩余不再抬高综合分')
+  const scaledPace = helpers.opencodeGoSubscriptionPace({ ...scoreSub, usage: { ...scoreSub.usage, rolling: { ...scoreSub.usage.rolling, remainingPercent: 60 }, weekly: { ...scoreSub.usage.weekly, remainingPercent: 60 }, monthly: { ...scoreSub.usage.monthly, remainingPercent: 40 } } }, paceState, fixedNow)
+  check(Math.abs(scaledPace.realRemaining.weekly - 60) < 1e-9 && scaledPace.realRemaining.monthly === 40, '客户端按额度占比折算，不把周百分比与月百分比直接取最小')
   const weightedPaceState = { ...paceState, subscriptions: [{ ...scoreSub, weight: 2 }, { ...state.subscriptions[1], weight: 1 }] }
   const weightedA = helpers.opencodeGoSubscriptionPace({ ...scoreSub, weight: 2 }, weightedPaceState, fixedNow, 'deepseek-v4.1-flash')
   check(weightedA.tier === 'go' && Math.abs(weightedA.target.monthly - (2 / 3) * 100 * (2 / 1.5)) < 1e-9, '客户端权重按正权重均值归一，权重 2 对权重 1 时目标更高')
@@ -232,6 +248,7 @@ try {
     opencodeGoWeightOf: helpers.opencodeGoWeightOf,
     opencodeGoTierOf: helpers.opencodeGoTierOf,
     opencodeGoPolicyOf: helpers.opencodeGoPolicyOf,
+    opencodeGoRealRemaining: helpers.opencodeGoRealRemaining,
     isOpencodeGoRoute: helpers.isOpencodeGoRoute,
     OPENCODE_GO_TIERS: helpers.OPENCODE_GO_TIERS,
     OPENCODE_GO_DEFAULT_TIER: 'go',
@@ -254,6 +271,12 @@ try {
   check(ring.type === 'span' && ring.props.title.includes('opencodeGo.ringTitle') && ring.props.title.includes('"rolling":95') && ring.props.title.includes('"monthly":60'), '三环提示显示 5 小时/周/月剩余')
   const ringChildren = childrenOf(ring)
   check(ringChildren.length === 1 && childrenOf(ringChildren[0]).length === 3, '三环渲染三个同心圆组')
+  const constrainedRing = OpencodeGoUsageRing({ usage: { ...ringUsage, rolling: { ...ringUsage.rolling, remainingPercent: 99 }, weekly: { ...ringUsage.weekly, remainingPercent: 99 }, monthly: { ...ringUsage.monthly, remainingPercent: 1 } } })
+  check(constrainedRing.props.title.includes('"rolling":5') && constrainedRing.props.title.includes('"weekly":2') && constrainedRing.props.title.includes('"monthly":1'), 'Key 菜单与设置页三环提示显示 5 小时/周/月的真实剩余')
+  const constrainedRings = childrenOf(childrenOf(constrainedRing)[0])
+  const outerArc = childrenOf(constrainedRings[0])[1]
+  const outerRadius = outerArc.props.r
+  check(Math.abs(outerArc.props.strokeDashoffset - 2 * Math.PI * outerRadius * (1 - 5 / 100)) < 1e-9, '三环外圈按真实 5 小时剩余填充')
   check(OpencodeGoUsageRing({ usage: null }).props.title.startsWith('opencodeGo.ringUnavailable'), '无用量时显示等待查询提示')
 
   const subscriptions = [
@@ -314,7 +337,7 @@ try {
   const buttonsIn = (row) => childrenOf(row).filter((child) => child?.type === 'button')
   check(buttonsIn(rows[0]).length === 1 && buttonsIn(rows[1]).length === 2, '默认 Key 行不可删除，额外 Key 行有删除按钮')
 
-  // ---------- new-session routing ----------
+  // ---------- new-session refresh without key routing ----------
   const watchTarget = {
     cfg: { features: { defaultModel: true }, defaultModel: { provider: 'opencode-go', model: 'deepseek-v4.1-flash' } },
     defaultModelState: { applied: new Set(), inFlight: new Set(), attempts: new Map() },
@@ -326,8 +349,6 @@ try {
     catalogRefreshes: 0,
     selectCalls: [],
     listener: null,
-    isOpencodeGoRoute: helpers.isOpencodeGoRoute,
-    opencodeGoStore: { state: null },
     loadState: {
       configured: true,
       models: [{ id: 'deepseek-v4.1-flash' }, { id: 'beam-contributor' }],
@@ -336,7 +357,6 @@ try {
     opencodeGoLoad: async (force, model) => { watchTarget.loadCalls += 1; watchTarget.loadArgs.push({ force, model }); return watchTarget.loadState },
     refreshCatalogCache: async () => { watchTarget.catalogRefreshes += 1 },
     selectSessionModel: async (request) => { watchTarget.selectCalls.push(request); return { ok: true } },
-    opencodeGoManualSessions: new Set(),
     requestAnimationFrame: undefined,
     setTimeout,
     clearTimeout,
@@ -344,7 +364,6 @@ try {
   const watchScope = scopeWith(watchTarget)
   const watchSource = sliceBetween('    function watchOpencodeGoSessions(services) {', '    // ---------- settings section ----------')
   const watch = evaluate(watchSource, watchScope, 'watchOpencodeGoSessions')
-  watchTarget.opencodeGoStore.state = watchTarget.loadState
   const services = {
     sessions: {
       list: {
@@ -360,33 +379,31 @@ try {
   check(watchTarget.loadCalls === 0 && watchTarget.selectCalls.length === 0, '新会话默认模型尚未钉定时暂不刷新或自动切路')
   watchTarget.defaultModelState.applied.add('sess-1')
   await new Promise((resolve) => setTimeout(resolve, 120))
-  check(watchTarget.loadCalls === 1 && watchTarget.catalogRefreshes === 1, '新空白会话触发一次刷新与目录重读')
+  check(watchTarget.loadCalls === 1 && watchTarget.catalogRefreshes === 1 && watchTarget.selectCalls.length === 0, '新空白会话只刷新模型与用量，不自动切换 Key')
   check(watchTarget.loadArgs[0]?.force === true && watchTarget.loadArgs[0]?.model === 'deepseek-v4.1-flash', '新空白会话刷新时携带当前会话模型口径')
-  check(watchTarget.selectCalls.length === 1 && watchTarget.selectCalls[0].sessionId === 'sess-1' && watchTarget.selectCalls[0].provider === 'opencode-go-2' && watchTarget.selectCalls[0].model === 'deepseek-v4.1-flash', '新会话切到推荐路由并保留模型')
   watchTarget.listener?.()
   await new Promise((resolve) => setTimeout(resolve, 20))
-  check(watchTarget.loadCalls === 1 && watchTarget.selectCalls.length === 1, '同一空白会话不重复刷新或切路由')
+  check(watchTarget.loadCalls === 1 && watchTarget.selectCalls.length === 0, '同一空白会话不重复刷新，也不切路由')
   watchTarget.currentSummary = { id: 'sess-1', blank: false }
   watchTarget.listener?.()
   watchTarget.currentSummary = { id: 'sess-content', blank: false }
   watchTarget.listener?.()
   await new Promise((resolve) => setTimeout(resolve, 60))
-  check(watchTarget.loadCalls === 1 && watchTarget.selectCalls.length === 1, '已有内容的会话不自动刷新或切换路由')
+  check(watchTarget.loadCalls === 1 && watchTarget.selectCalls.length === 0, '已有内容的会话不自动刷新或切换路由')
   watchTarget.currentSummary = { id: 'sess-2', blank: true }
   watchTarget.listener?.()
   watchTarget.defaultModelState.applied.add('sess-2')
   await new Promise((resolve) => setTimeout(resolve, 120))
-  check(watchTarget.selectCalls.length === 2 && watchTarget.selectCalls[1].sessionId === 'sess-2' && watchTarget.selectCalls[1].provider === 'opencode-go-2', '下一个新会话重新选择推荐路由')
-  watchTarget.opencodeGoManualSessions.add('sess-manual')
-  watchTarget.currentSummary = { id: 'sess-manual', blank: true }
+  check(watchTarget.loadCalls === 2 && watchTarget.selectCalls.length === 0, '下一个新空白会话仍只刷新，不自动切到推荐路由')
+  watchTarget.currentSummary = { id: 'sess-subagent', blank: true }
   watchTarget.listener?.()
-  await new Promise((resolve) => setTimeout(resolve, 30))
-  check(watchTarget.selectCalls.length === 2, '手动切换过的空白会话不被自动选路覆盖')
+  await new Promise((resolve) => setTimeout(resolve, 60))
+  check(watchTarget.selectCalls.length === 0, '派发 subagent 时隐式出现的空白会话不会触发自动换 Key')
   cleanup()
   watchTarget.currentSummary = { id: 'sess-3', blank: true }
   watchTarget.listener?.()
   await new Promise((resolve) => setTimeout(resolve, 20))
-  check(watchTarget.selectCalls.length === 2, '卸载后不再触发新会话选路')
+  check(watchTarget.selectCalls.length === 0, '卸载后不再触发新会话刷新或选路')
 
   // ---------- version badge from host-read local package.json ----------
   const badgeTarget = {
@@ -415,7 +432,6 @@ try {
   check(!badgeText.includes('update.unknown'), '有本地包版本时不显示版本未知')
 
   // ---------- independent OpenCode Go key picker ----------
-  const manualSessions = new Set()
   const pickerStates = []
   const pickerRefs = []
   let pickerStateIndex = 0
@@ -444,7 +460,6 @@ try {
     opencodeGoSubscriptionInfo: helpers.opencodeGoSubscriptionInfo,
     opencodeGoLoad: async (force, model) => { pickerTarget.initialLoadArgs = [...(pickerTarget.initialLoadArgs || []), { force, model }]; return { ...state, subscriptions } },
     selectSessionModel: async (request) => { pickerTarget.selectCalls.push(request); return { ok: true } },
-    opencodeGoManualSessions: manualSessions,
     opencodeGoSubscriptionPace: helpers.opencodeGoSubscriptionPace,
     opencodeGoPolicyOf: helpers.opencodeGoPolicyOf,
     OpencodeGoUsageRing: OpencodeGoUsageRing,
@@ -530,8 +545,7 @@ try {
   await Promise.resolve()
   await new Promise((resolve) => setTimeout(resolve, 0))
   check(pickerTarget.selectCalls.length === 1 && pickerTarget.selectCalls[0].sessionId === 'sess-1' && pickerTarget.selectCalls[0].provider === 'opencode-go-2' && pickerTarget.selectCalls[0].model === 'deepseek-v4.1-flash', '手动切换只改变 provider 路由并保留当前模型')
-  check(manualSessions.has('sess-1'), '手动切换后标记会话防止自动选路覆盖')
-  // 自动选择：强制刷新后按最新推荐路由切换，并清除手动标记
+  // 自动选择：用户点击后强制刷新，并按最新推荐路由切换
   pickerTarget.currentModel = { provider: 'opencode-go-2', model: 'deepseek-v4.1-flash' }
   pickerTarget.loadArgs = []
   pickerTarget.opencodeGoLoad = async (force, model) => {
@@ -555,9 +569,8 @@ try {
   await new Promise((resolve) => setTimeout(resolve, 0))
   check(pickerTarget.loadArgs.some((arg) => arg.force === true && arg.model === 'deepseek-v4.1-flash') && (pickerTarget.initialLoadArgs || []).some((arg) => arg.force === true && arg.model === 'deepseek-v4.1-flash'), '打开选择器与自动选择都携带当前模型强制刷新推荐结果')
   check(pickerTarget.selectCalls.length === 2 && pickerTarget.selectCalls[1].sessionId === 'sess-1' && pickerTarget.selectCalls[1].provider === 'opencode-go' && pickerTarget.selectCalls[1].model === 'deepseek-v4.1-flash', '自动选择切到推荐路由并保留当前模型')
-  check(!manualSessions.has('sess-1') && pickerStates[0] === false, '自动选择成功后清除手动标记并关闭菜单')
-  // 无推荐结果时给出失败提示并保留原状态与手动标记
-  manualSessions.add('sess-1')
+  check(pickerStates[0] === false, '自动选择成功后关闭菜单')
+  // 无推荐结果时给出失败提示并保留原 Key
   pickerStates[0] = true
   pickerTarget.opencodeGoLoad = async () => ({ ...state, subscriptions, selection: null })
   pickerTarget.currentModel = { provider: 'opencode-go-2', model: 'deepseek-v4.1-flash' }
@@ -569,7 +582,7 @@ try {
   await new Promise((resolve) => setTimeout(resolve, 0))
   const failedMenu = renderPicker()?.props?.children?.[1]
   const failedAlert = findByClass(failedMenu, 'ogk_error')
-  check(failedAlert?.props?.children === 'opencodeGo.autoSelectUnavailable' && manualSessions.has('sess-1'), '无推荐结果时自动选择给出提示并保留原 Key 与手动标记')
+  check(failedAlert?.props?.children === 'opencodeGo.autoSelectUnavailable', '无推荐结果时自动选择给出提示并保留原 Key')
   pickerTarget.currentModel = { provider: 'deepseek-account', model: 'deepseek-v4.1-flash' }
   pickerStates[0] = false
   check(renderPicker() === null, '切到其他供应商模型后立即隐藏 Key 选择器')
@@ -634,11 +647,13 @@ try {
   }
   const defaultTree = renderDefaultModelPicker({ defaultModel: { provider: 'opencode-go-2', model: 'glm-5.3' } }, catalog, { state: 'ready' })
   const defaultProviders = optionTexts(defaultTree, 'opencode-go-2')
-  check(defaultProviders.length === 2 && defaultProviders[0].value === '' && defaultProviders[1].value === 'opencode-go' && defaultProviders[1].children === 'opencode-go', '新会话默认模型供应商下拉只列未选择与 opencode-go')
-  check(collectText(defaultTree).join(' ').includes('opencodeGo.keyPace') === false && !collectText(defaultTree).join(' ').includes('DeepSeek API'), '默认模型下拉不显示其他 provider')
+  check(defaultProviders.length === 5 && defaultProviders.map((option) => option.value).join(',') === ',deepseek-api,opencode-go,opencode-go-2,deepseek-account', '新会话默认模型供应商下拉与空白对话框一样列出完整模型目录，不合并额外 Key 路由')
+  const defaultModels = optionTexts(defaultTree, 'glm-5.3')
+  check(defaultModels.length === 2 && defaultModels.some((option) => option.value === 'glm-5.3'), '默认模型下拉保留额外 Key 路由下的模型')
+  check(!collectText(defaultTree).join(' ').includes('defaultModel.openOnly') && collectText(defaultTree).join(' ').includes('DeepSeek API'), '默认模型下拉不再提示其他供应商不在选择范围')
   const legacyDefault = renderDefaultModelPicker({ defaultModel: { provider: 'deepseek-api', model: 'deepseek-v4.1-flash' } }, catalog, { state: 'ready' })
   const legacyProviders = optionTexts(legacyDefault, 'deepseek-api')
-  check(legacyProviders.some((option) => option.value === 'deepseek-api') && collectText(legacyDefault).join(' ').includes('defaultModel.openOnly'), '已保存的其他供应商原值保留显示并提示改选 opencode-go')
+  check(legacyProviders.some((option) => option.value === 'deepseek-api') && !collectText(legacyDefault).join(' ').includes('defaultModel.openOnly'), '已保存的其他供应商可直接选择并正常生效')
   const memoTree = MemoModelPicker({ config: { memo: { extractProvider: 'opencode-go', extractModel: 'glm-5.3' }, defaultModel: { provider: 'opencode-go', model: 'deepseek-v4.1-flash' } } })
   const memoProviders = optionTexts(memoTree, 'opencode-go')
   check(memoProviders.length === 2 && memoProviders[0].value === '' && memoProviders[1].value === 'opencode-go', '备忘录提取供应商下拉只列跟随默认模型与 opencode-go')
