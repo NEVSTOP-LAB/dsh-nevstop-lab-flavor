@@ -316,7 +316,8 @@ try {
 
   // ---------- new-session routing ----------
   const watchTarget = {
-    cfg: { features: { defaultModel: true }, defaultModel: { provider: '', model: '' } },
+    cfg: { features: { defaultModel: true }, defaultModel: { provider: 'opencode-go', model: 'deepseek-v4.1-flash' } },
+    defaultModelState: { applied: new Set(), inFlight: new Set(), attempts: new Map() },
     currentSummary: { id: 'sess-1', blank: true },
     mainSummary: () => watchTarget.currentSummary,
     listState: null,
@@ -356,6 +357,9 @@ try {
   const cleanup = watch(services)
   watchTarget.currentSummary = { id: 'sess-1', blank: true }
   await new Promise((resolve) => setTimeout(resolve, 30))
+  check(watchTarget.loadCalls === 0 && watchTarget.selectCalls.length === 0, '新会话默认模型尚未钉定时暂不刷新或自动切路')
+  watchTarget.defaultModelState.applied.add('sess-1')
+  await new Promise((resolve) => setTimeout(resolve, 120))
   check(watchTarget.loadCalls === 1 && watchTarget.catalogRefreshes === 1, '新空白会话触发一次刷新与目录重读')
   check(watchTarget.loadArgs[0]?.force === true && watchTarget.loadArgs[0]?.model === 'deepseek-v4.1-flash', '新空白会话刷新时携带当前会话模型口径')
   check(watchTarget.selectCalls.length === 1 && watchTarget.selectCalls[0].sessionId === 'sess-1' && watchTarget.selectCalls[0].provider === 'opencode-go-2' && watchTarget.selectCalls[0].model === 'deepseek-v4.1-flash', '新会话切到推荐路由并保留模型')
@@ -364,9 +368,14 @@ try {
   check(watchTarget.loadCalls === 1 && watchTarget.selectCalls.length === 1, '同一空白会话不重复刷新或切路由')
   watchTarget.currentSummary = { id: 'sess-1', blank: false }
   watchTarget.listener?.()
+  watchTarget.currentSummary = { id: 'sess-content', blank: false }
+  watchTarget.listener?.()
+  await new Promise((resolve) => setTimeout(resolve, 60))
+  check(watchTarget.loadCalls === 1 && watchTarget.selectCalls.length === 1, '已有内容的会话不自动刷新或切换路由')
   watchTarget.currentSummary = { id: 'sess-2', blank: true }
   watchTarget.listener?.()
-  await new Promise((resolve) => setTimeout(resolve, 30))
+  watchTarget.defaultModelState.applied.add('sess-2')
+  await new Promise((resolve) => setTimeout(resolve, 120))
   check(watchTarget.selectCalls.length === 2 && watchTarget.selectCalls[1].sessionId === 'sess-2' && watchTarget.selectCalls[1].provider === 'opencode-go-2', '下一个新会话重新选择推荐路由')
   watchTarget.opencodeGoManualSessions.add('sess-manual')
   watchTarget.currentSummary = { id: 'sess-manual', blank: true }
@@ -489,7 +498,9 @@ try {
   check(menuButtons.every((button) => findByClass(button, 'ogk_itemRing')?.props?.children?.type === OpencodeGoUsageRing && findByClass(button, 'ogk_itemRing')?.props?.children?.props?.size === 40), '选择器每个 Key 项左侧显示放大的 40px 余额圆环')
   const paceNode = findByClass(menuButtons[0], 'ogk_itemPace')
   check(paceNode !== null && paceNode !== undefined && collectText(paceNode).join(' ').includes('opencodeGo.keyPace'), '选择器显示相对日期消耗与比例行')
-  check(collectText(paceNode ?? {}).join(' ').includes('"weight":"1"') && collectText(paceNode ?? {}).join(' ').includes('"monthlyUsed"'), '流速行携带权重、月/周已用与应耗')
+  const paceTextSample = collectText(paceNode ?? {}).join(' ')
+  check(paceTextSample.includes('"weight":"1"') && paceTextSample.includes('"monthlyUsed"') && /"score":"[+-]?\d/.test(paceTextSample), '流速行携带权重、月/周已用应耗与综合分')
+  check(!paceTextSample.includes('"ratio"'), '流速行不再显示比例')
   check(typeof paceNode?.props?.title === 'string' && paceNode.props.title.startsWith('opencodeGo.keyPaceTitle'), '流速行悬停说明给出应耗与比例公式')
   const bodyNode = findByClass(menuButtons[0], 'ogk_itemBody')
   check(childrenOf(bodyNode).filter(Boolean).length === 2 && findByClass(menuButtons[0], 'ogk_itemMeta') === null && findByClass(menuButtons[0], 'ogk_itemAmounts') === null, '卡片只保留名称/周期与流速两行，不再显示余量与金额信息')
