@@ -473,34 +473,34 @@ try {
   const pickerTrigger = pickerRoot?.props?.children?.[0]
   check(pickerRoot?.props?.className === 'ogk_root' && pickerTrigger?.props?.className === 'ogk_trigger', 'OpenCode Go 路由显示独立 Key 选择器')
   check(pickerTrigger?.props?.['aria-label']?.includes('OpenCode Go') && childrenOf(pickerTrigger).some((child) => child?.props?.children === 'OpenCode Go'), '选择器按钮显示当前 Key 名称')
-  const triggerRing = childrenOf(pickerTrigger).find((child) => child?.props?.className === 'ogk_triggerRing')
-  check(triggerRing !== undefined && triggerRing?.props?.children?.type === OpencodeGoUsageRing, '选择器按钮包含当前 Key 的余额圆环')
+  check(findByClass(pickerTrigger, 'ogk_triggerRing') === null && !collectNodes(pickerTrigger, (node) => node?.type === OpencodeGoUsageRing).length, '选择器按钮不显示余额圆环（输入框旁已有余额圆环）')
   check(childrenOf(pickerTrigger).some((child) => child?.type === 'svg' && child?.props?.className === 'ogk_keyIcon'), '选择器按钮使用 Key 图标替代 Key 文字')
   check(!childrenOf(pickerTrigger).some((child) => child?.type === 'span' && child?.props?.className === 'ogk_prefix'), '选择器不再渲染 Key 文字前缀')
-  check(source.includes('@media (max-width:767px){.ogk_trigger{width:28px;max-width:28px;padding:0;gap:0;justify-content:center}.ogk_triggerRing,.ogk_label,.ogk_caret{display:none}'), '窄屏下 Key 选择器折叠为图标并隐藏余额圆环、名称与箭头')
+  check(source.includes('@media (max-width:767px){.ogk_trigger{width:28px;max-width:28px;padding:0;gap:0;justify-content:center}.ogk_label,.ogk_caret{display:none}'), '窄屏下 Key 选择器折叠为图标并隐藏名称与箭头')
   pickerTrigger.props.onClick()
   const openMenu = renderPicker()?.props?.children?.[1]
   const menuButtons = childrenOf(openMenu).filter((child) => child?.props?.role === 'menuitemradio')
   check(menuButtons.length === 2 && menuButtons[0]?.props?.['aria-checked'] === 'true' && menuButtons[1]?.props?.['aria-checked'] === 'false', '选择器菜单列出所有已配置 Key 并标记当前项')
-  check(collectText(menuButtons[1]).join(' ').includes('opencodeGo.keyUsage'), '选择器菜单显示每个 Key 的三档余量')
+  check(findByClass(menuButtons[1], 'ogk_itemPace') !== null && findByClass(menuButtons[1], 'ogk_itemRing') !== null, '选择器菜单卡片显示圆环与流速行')
   const nameRow = findByClass(menuButtons[0], 'ogk_itemNameRow')
   const periodNode = findByClass(menuButtons[0], 'ogk_itemPeriod')
-  check(childrenOf(nameRow)[0]?.props?.className === 'ogk_itemName' && childrenOf(nameRow)[1]?.props?.className === 'ogk_itemPeriod', 'Key 名称右侧紧跟订阅周期日期')
+  check(childrenOf(nameRow)[0]?.props?.className === 'ogk_check' && childrenOf(nameRow)[1]?.props?.className === 'ogk_itemName' && childrenOf(nameRow)[2]?.props?.className === 'ogk_itemPeriod', '勾选标记与 Key 名称及订阅周期在同一行')
   check(periodNode !== null && periodNode !== undefined && periodNode.props.title === 'opencodeGo.keyPeriodTitle' && collectText(periodNode).join(' ').includes('opencodeGo.keyPeriod'), '订阅周期显示月度额度重置日期')
-  check(menuButtons.every((button) => findByClass(button, 'ogk_itemRing')?.props?.children?.type === OpencodeGoUsageRing), '选择器每个 Key 项左侧显示该 Key 的余额圆环')
+  check(menuButtons.every((button) => findByClass(button, 'ogk_itemRing')?.props?.children?.type === OpencodeGoUsageRing && findByClass(button, 'ogk_itemRing')?.props?.children?.props?.size === 40), '选择器每个 Key 项左侧显示放大的 40px 余额圆环')
   const paceNode = findByClass(menuButtons[0], 'ogk_itemPace')
   check(paceNode !== null && paceNode !== undefined && collectText(paceNode).join(' ').includes('opencodeGo.keyPace'), '选择器显示相对日期消耗与比例行')
   check(collectText(paceNode ?? {}).join(' ').includes('"weight":"1"') && collectText(paceNode ?? {}).join(' ').includes('"monthlyUsed"'), '流速行携带权重、月/周已用与应耗')
   check(typeof paceNode?.props?.title === 'string' && paceNode.props.title.startsWith('opencodeGo.keyPaceTitle'), '流速行悬停说明给出应耗与比例公式')
-  const amountsNode = findByClass(menuButtons[0], 'ogk_itemAmounts')
-  check(amountsNode !== null && amountsNode !== undefined && collectText(amountsNode).join(' ').includes('opencodeGo.keyAmount') && collectText(amountsNode).join(' ').includes('$'), '选择器显示按模型与档位换算的三档剩余金额')
-  check(typeof amountsNode?.props?.title === 'string' && amountsNode.props.title.startsWith('opencodeGo.keyAmountTitle'), '剩余金额行悬停说明换算口径与门槛')
+  const bodyNode = findByClass(menuButtons[0], 'ogk_itemBody')
+  check(childrenOf(bodyNode).filter(Boolean).length === 2 && findByClass(menuButtons[0], 'ogk_itemMeta') === null && findByClass(menuButtons[0], 'ogk_itemAmounts') === null, '卡片只保留名称/周期与流速两行，不再显示余量与金额信息')
+  check(source.includes('.ogk_itemPace{color:var(--dsw-alias-label-secondary,#bbb);font-size:11px;line-height:16px;font-variant-numeric:tabular-nums;white-space:nowrap}'), '流速行样式禁止换行')
+  check(!source.includes('ogk_itemAmounts') && !source.includes('ogk_itemMeta'), '选择器已移除余额信息和金额行的渲染与样式')
   const unavailableSubscriptions = [{ ...subscriptions[0], usage: { ...ringUsage, state: 'permission', error: 'permission' } }, { ...subscriptions[1], usage: { ...ringUsage, state: 'permission', error: 'permission' } }]
   pickerTarget.useOpencodeGoState = () => ({ ...state, subscriptions: unavailableSubscriptions })
   pickerStates[0] = true
   const unavailableMenu = renderPicker()?.props?.children?.[1]
   const unavailableButtons = childrenOf(unavailableMenu).filter((child) => child?.props?.role === 'menuitemradio')
-  const unavailablePaceNodes = unavailableButtons.flatMap((button) => collectNodes(button, (node) => node?.props?.className === 'ogk_itemPace' || node?.props?.className === 'ogk_itemAmounts'))
+  const unavailablePaceNodes = unavailableButtons.flatMap((button) => collectNodes(button, (node) => node?.props?.className === 'ogk_itemPace'))
   check(unavailablePaceNodes.length === 0, '用量不可用的 Key 不显示虚构流速与金额')
   const lowSubscriptions = [
     { ...subscriptions[0], usage: { ...ringUsage, monthly: { ...ringUsage.monthly, remainingPercent: 2 } } },
@@ -511,8 +511,7 @@ try {
   pickerStates[0] = true
   const lowAmountMenu = renderPicker()?.props?.children?.[1]
   const lowAmountButtons = childrenOf(lowAmountMenu).filter((child) => child?.props?.role === 'menuitemradio')
-  const lowAmountNode = findByClass(lowAmountButtons[0], 'ogk_itemAmounts ogk_itemAmountsLow') || collectNodes(lowAmountButtons[0], (node) => typeof node?.props?.className === 'string' && node.props.className.includes('ogk_itemAmountsLow'))[0]
-  check(lowAmountNode !== undefined && collectText(lowAmountNode).join(' ').includes('opencodeGo.keyAmountBlocked'), '剩余金额低于门槛时高亮提示不参与自动选择')
+  check(typeof lowAmountButtons[0]?.props?.title === 'string' && lowAmountButtons[0].props.title.startsWith('opencodeGo.keyAmountBlocked') && lowAmountButtons[0].props.className.includes('ogk_itemBlocked'), '剩余金额低于门槛时在卡片悬停提示不参与自动选择')
   pickerTarget.currentModel = { provider: 'opencode-go', model: 'deepseek-v4.1-flash' }
   pickerTarget.useOpencodeGoState = () => ({ ...state, subscriptions })
   menuButtons[1].props.onClick()
