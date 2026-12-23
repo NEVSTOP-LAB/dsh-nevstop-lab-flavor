@@ -113,17 +113,18 @@ try {
   } finally {
     globalThis.localStorage = fakeLocalStorage
   }
-  check(warmHydrated?.opencodeGoStore?.state?.subscriptions?.[0]?.weight === 0.5, '已有浏览器缓存时客户端初始化成功并恢复加权系数')
+  check(warmHydrated?.opencodeGoStore?.state?.subscriptions?.[0]?.weight === 0.5 && warmHydrated?.opencodeGoStore?.state?.subscriptions?.[0]?.tier === 'go', '已有浏览器缓存时客户端初始化成功并恢复权重系数并补默认档位')
   const helpers = evaluate(
     storeBlock,
     helperScope,
-    '{ normalizeOpencodeGoState, applyOpencodeGoState, isOpencodeGoRoute, opencodeGoModelInfo, opencodeGoSubscriptionInfo, modelDisplayName, opencodeGoAction, opencodeGoStore, opencodeGoWeightOf, opencodeGoSubscriptionScore }',
+    '{ normalizeOpencodeGoState, applyOpencodeGoState, isOpencodeGoRoute, opencodeGoModelInfo, opencodeGoSubscriptionInfo, modelDisplayName, opencodeGoAction, opencodeGoStore, opencodeGoWeightOf, opencodeGoTierOf, opencodeGoPolicyOf, opencodeGoProgressOf, opencodeGoSubscriptionPace, OPENCODE_GO_TIERS }',
   )
   const state = helpers.normalizeOpencodeGoState({
     configured: true,
     status: 'ready',
     models: [
-      { id: 'deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash', free: false },
+      { id: 'deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash', free: false, allowances: { go: 100, goPlus: 200, goTeams: 105 } },
+      { id: 'deepseek-v4-pro', name: 'DeepSeek V4 Pro', free: false, allowances: { go: 15, goPlus: 60, goTeams: 20 } },
       { id: 'beam-contributor', name: 'Beam Contributor', free: true },
     ],
     subscriptions: [
@@ -137,6 +138,7 @@ try {
     error: null,
   })
   check(state.subscriptions.length === 2 && state.selection.route === 'opencode-go-2' && state.thresholds.rolling === 10, 'normalize 保留订阅、推荐路由与门槛')
+  check(state.paceWeights.monthly === 70 && state.paceWeights.weekly === 30 && state.minRemainingUsd === 1 && state.subscriptions.every((sub) => sub.tier === 'go'), 'normalize 补齐默认策略与 Key 档位')
   check(helpers.isOpencodeGoRoute('opencode-go', state) && helpers.isOpencodeGoRoute('opencode-go-2', state) && !helpers.isOpencodeGoRoute('deepseek-account', state), '识别默认与额外 opencode-go 路由')
   check(helpers.opencodeGoSubscriptionInfo('opencode-go-2', state)?.label === 'OpenCode Go 2', '按路由取得 Key 名称供手动选择器显示')
   check(!source.includes('ring.goKeyName') && !source.includes('dbc_goKey') && !source.includes('goKeyName'), '余额卡片不再显示 OpenCode Go Key 名称')
@@ -149,21 +151,40 @@ try {
     id: 'score-a', route: 'opencode-go', label: 'Score A', configured: true,
     usage: {
       state: 'ready', stale: false, at: fixedNow,
-      rolling: { remainingPercent: 60, status: 'ok', resetAt: new Date(fixedNow + 3600 * 1000).toISOString() },
-      weekly: { remainingPercent: 50, status: 'ok', resetAt: new Date(fixedNow + 24 * 3600 * 1000).toISOString() },
-      monthly: { remainingPercent: 40, status: 'ok', resetAt: new Date(fixedNow + 24 * 3600 * 1000).toISOString() },
+      rolling: { remainingPercent: 60, status: 'ok', resetAt: '2026-12-20T02:00:00.000Z' },
+      weekly: { remainingPercent: 50, status: 'ok', resetAt: '2026-12-23T00:00:00.000Z' },
+      monthly: { remainingPercent: 40, status: 'ok', resetAt: '2026-12-30T00:00:00.000Z' },
     },
   }
-  const scoreA = helpers.opencodeGoSubscriptionScore(scoreSub, fixedNow)
-  check(Math.abs(scoreA.balanceScore - (0.15 * 60 + 0.25 * 50 + 0.6 * 40)) < 1e-9, '客户端余额分与 Host 同权重（60/25/15）')
-  check(Math.abs(scoreA.expiryScore - (0.15 * 100 * (1 - 1 / 5) + 0.25 * 100 * (1 - 1 / 7) + 0.6 * 100 * (1 - 1 / 30))) < 1e-9, '客户端到期分按 30/7/5 小时标称时长归一')
-  check(Math.abs(scoreA.score - (0.8 * scoreA.balanceScore + 0.2 * scoreA.expiryScore)) < 1e-9, '客户端综合分 = 80% 余额分 + 20% 到期分')
-  const weightedScoreA = helpers.opencodeGoSubscriptionScore({ ...scoreSub, weight: 0.5 }, fixedNow)
-  check(weightedScoreA.weight === 0.5 && Math.abs(weightedScoreA.score - 0.5 * scoreA.score) < 1e-9, '客户端综合分乘以 Key 加权系数')
-  check(Math.abs(weightedScoreA.balanceScore - scoreA.balanceScore) < 1e-9 && Math.abs(weightedScoreA.expiryScore - scoreA.expiryScore) < 1e-9, '加权系数不改变余额分与到期分')
-  check(helpers.opencodeGoWeightOf({}) === 1 && helpers.opencodeGoWeightOf({ weight: 'bad' }) === 1 && helpers.opencodeGoWeightOf({ weight: -1 }) === 0 && helpers.opencodeGoWeightOf({ weight: 99 }) === 10, '加权系数缺省为 1 并限制在 0–10')
-  const noResetScore = helpers.opencodeGoSubscriptionScore({ ...scoreSub, usage: { ...scoreSub.usage, rolling: { remainingPercent: 60, status: 'ok' }, weekly: { remainingPercent: 50, status: 'ok', resetAt: 'not-a-date' }, monthly: { remainingPercent: 40, status: 'ok', resetAt: null } } }, fixedNow)
-  check(noResetScore.expiryScore === 0 && Math.abs(noResetScore.score - 0.8 * noResetScore.balanceScore) < 1e-9, '缺失或无效 resetAt 的窗口到期紧迫度为 0')
+  const paceState = { ...state, models: state.models, subscriptions: state.subscriptions.map((sub) => ({ ...sub, weight: 1 })) }
+  const scoreA = helpers.opencodeGoSubscriptionPace(scoreSub, paceState, fixedNow, 'deepseek-v4.1-flash')
+  check(Math.abs(scoreA.target.monthly - (2 / 3) * 100) < 1e-9 && Math.abs(scoreA.target.weekly - (4 / 7) * 100) < 1e-9, '客户端应耗 = 相对进度 × 100 × 权重归一因子')
+  check(Math.abs(scoreA.deficit.monthly - (2 / 3 * 100 - 60)) < 1e-9 && Math.abs(scoreA.score - (0.7 * scoreA.deficit.monthly + 0.3 * scoreA.deficit.weekly)) < 1e-9, '客户端综合落后度按 70% 月 + 30% 周计算')
+  check(Math.abs(scoreA.ratio - 0.9) < 1e-9, '客户端比例 = 月已用 ÷ 月应耗')
+  check(scoreA.amounts.mode === 'paid' && scoreA.amounts.allowance === 100 && Math.abs(scoreA.amounts.remaining.monthly - 40) < 1e-9 && Math.abs(scoreA.amounts.remaining.weekly - 25) < 1e-9 && Math.abs(scoreA.amounts.remaining.rolling - 12) < 1e-9 && scoreA.amounts.pass === true, '客户端按模型月额度与 20%/50%/100% 换算剩余金额')
+  const weightedPaceState = { ...paceState, subscriptions: [{ ...scoreSub, weight: 2 }, { ...state.subscriptions[1], weight: 1 }] }
+  const weightedA = helpers.opencodeGoSubscriptionPace({ ...scoreSub, weight: 2 }, weightedPaceState, fixedNow, 'deepseek-v4.1-flash')
+  check(weightedA.tier === 'go' && Math.abs(weightedA.target.monthly - (2 / 3) * 100 * (2 / 1.5)) < 1e-9, '客户端权重按正权重均值归一，权重 2 对权重 1 时目标更高')
+  const singlePace = helpers.opencodeGoSubscriptionPace({ ...scoreSub, weight: 9 }, { ...paceState, subscriptions: [{ ...scoreSub, weight: 9 }] }, fixedNow)
+  check(Math.abs(singlePace.target.monthly - (2 / 3) * 100) < 1e-9, '客户端单个 Key 不被自身权重加速')
+  check(helpers.opencodeGoWeightOf({}) === 1 && helpers.opencodeGoWeightOf({ weight: 'bad' }) === 1 && helpers.opencodeGoWeightOf({ weight: -1 }) === 0 && helpers.opencodeGoWeightOf({ weight: 99 }) === 10, '权重系数缺省为 1 并限制在 0–10')
+  check(helpers.opencodeGoTierOf({ tier: 'go-plus' }) === 'go-plus' && helpers.opencodeGoTierOf({ tier: 'bad' }) === 'go' && helpers.OPENCODE_GO_TIERS.length === 3, '客户端识别三档套餐并默认 Go')
+  const proPace = helpers.opencodeGoSubscriptionPace(scoreSub, paceState, fixedNow, 'deepseek-v4-pro')
+  check(proPace.amounts.allowance === 15 && Math.abs(proPace.amounts.remaining.monthly - 6) < 1e-9 && proPace.amounts.pass === true, '客户端按所选模型与 Go 档位换算金额')
+  const lowPaceSub = { ...scoreSub, usage: { ...scoreSub.usage, monthly: { ...scoreSub.usage.monthly, remainingPercent: 2 } } }
+  const lowProPace = helpers.opencodeGoSubscriptionPace(lowPaceSub, paceState, fixedNow, 'deepseek-v4-pro')
+  check(lowProPace.amounts.remaining.monthly === 0.3 && lowProPace.amounts.pass === false, '客户端任一窗口低于 $1 门槛时标记不通过')
+  const plusState = { ...paceState, subscriptions: paceState.subscriptions.map((sub) => sub.route === scoreSub.route ? { ...sub, tier: 'go-plus' } : sub) }
+  const lowPlusPace = helpers.opencodeGoSubscriptionPace({ ...lowPaceSub, tier: 'go-plus' }, plusState, fixedNow, 'deepseek-v4-pro')
+  check(lowPlusPace.amounts.allowance === 60 && lowPlusPace.amounts.remaining.monthly === 1.2 && lowPlusPace.amounts.pass === true, '客户端切换 Go Plus 档位后按更高月额度换算')
+  const freePace = helpers.opencodeGoSubscriptionPace(lowPaceSub, paceState, fixedNow, 'beam-contributor')
+  check(freePace.amounts.mode === 'free' && freePace.amounts.pass === true, '客户端免费模型不受金额门槛限制')
+  const unknownPace = helpers.opencodeGoSubscriptionPace(lowPaceSub, paceState, fixedNow, 'missing-model')
+  check(unknownPace.amounts.mode === 'unknown' && unknownPace.amounts.pass === true, '客户端无法换算金额时标记未知并放行')
+  const noResetPace = helpers.opencodeGoSubscriptionPace({ ...scoreSub, usage: { ...scoreSub.usage, weekly: { remainingPercent: 50, status: 'ok', resetAt: 'not-a-date' }, monthly: { remainingPercent: 40, status: 'ok', resetAt: null } } }, paceState, fixedNow)
+  check(noResetPace.progress.weekly === 0 && noResetPace.progress.monthly === 0 && noResetPace.target.monthly === 0 && noResetPace.deficit.monthly === -60, '客户端缺失或无效 resetAt 的窗口进度按 0')
+  const policyCheck = helpers.opencodeGoPolicyOf({ thresholds: { rolling: 150, weekly: -5 }, paceWeights: { monthly: 70, weekly: 30 }, minRemainingUsd: 2000 })
+  check(policyCheck.thresholds.rolling === 100 && policyCheck.thresholds.weekly === 0 && policyCheck.paceWeights.monthly === 70 && policyCheck.paceWeights.weekly === 30 && policyCheck.minRemainingUsd === 1000, '客户端策略归一化与 Host 同口径')
   const rollingUsage = {
     state: 'ready', stale: false, at: 123,
     rolling: { remainingPercent: 88 }, weekly: { remainingPercent: 77 }, monthly: { remainingPercent: 66 },
@@ -185,9 +206,9 @@ try {
     actionRequest = { url, init }
     return { json: async () => ({ ok: true, state: { ...state, selection: { route: 'opencode-go', subscriptionId: 'default', fallback: false } } }) }
   }
-  const actionResult = await helpers.opencodeGoAction({ action: 'save', id: 'key-2', key: 'secret-value' })
+  const actionResult = await helpers.opencodeGoAction({ action: 'save', id: 'key-2', key: 'secret-value' }, 'deepseek-v4.1-flash')
   check(actionRequest?.url === '/__dsh-nevstop-lab-flavor/opencode-go/keys' && actionRequest.init.method === 'POST', 'Key 管理动作调用 keys POST 路由')
-  check(JSON.parse(actionRequest.init.body).key === 'secret-value' && actionResult.ok === true && actionResult.state.selection.route === 'opencode-go', 'Key 管理响应写回 store')
+  check(JSON.parse(actionRequest.init.body).key === 'secret-value' && JSON.parse(actionRequest.init.body).model === 'deepseek-v4.1-flash' && actionResult.ok === true && actionResult.state.selection.route === 'opencode-go', 'Key 管理响应写回 store 并携带模型口径')
 
   // ---------- settings key rows with ring first ----------
   let hookIndex = 0
@@ -204,19 +225,30 @@ try {
       text: { width: '220px' },
     },
     opencodeGoLoad: async () => state,
-    opencodeGoAction: async () => ({ ok: true, state }),
+    opencodeGoAction: async (payload, model) => { componentTarget.actionCalls.push({ payload, model }); return { ok: true, state } },
     refreshCatalogCache: async () => {},
     useOpencodeGoState: () => state,
+    useConfig: () => ({ features: { defaultModel: false }, defaultModel: { provider: '', model: '' } }),
     opencodeGoWeightOf: helpers.opencodeGoWeightOf,
+    opencodeGoTierOf: helpers.opencodeGoTierOf,
+    opencodeGoPolicyOf: helpers.opencodeGoPolicyOf,
+    isOpencodeGoRoute: helpers.isOpencodeGoRoute,
+    OPENCODE_GO_TIERS: helpers.OPENCODE_GO_TIERS,
+    OPENCODE_GO_DEFAULT_TIER: 'go',
+    OPENCODE_GO_MAX_MIN_USD: 1000,
+    actionCalls: [],
   }
   componentTarget.OpencodeGoUsageRing = undefined
   const componentScope = scopeWith(componentTarget)
   const componentSource = sliceBetween('    function opencodeGoRingColor(percent) {', '    function SettingsSection() {')
   const { OpencodeGoUsageRing, OpencodeGoRefresh } = evaluate(componentSource, componentScope, '{ OpencodeGoUsageRing, OpencodeGoRefresh }')
   componentTarget.OpencodeGoUsageRing = OpencodeGoUsageRing
+  const ringBase = Date.now()
   const ringUsage = {
     state: 'ready', stale: false, at: 1,
-    rolling: { remainingPercent: 95 }, weekly: { remainingPercent: 80 }, monthly: { remainingPercent: 60, resetAt: '2027-01-15T03:40:30.000Z' },
+    rolling: { remainingPercent: 95, resetAt: new Date(ringBase + 3600 * 1000).toISOString() },
+    weekly: { remainingPercent: 80, resetAt: new Date(ringBase + 2 * 24 * 3600 * 1000).toISOString() },
+    monthly: { remainingPercent: 60, resetAt: new Date(ringBase + 10 * 24 * 3600 * 1000).toISOString() },
   }
   const ring = OpencodeGoUsageRing({ usage: ringUsage })
   check(ring.type === 'span' && ring.props.title.includes('opencodeGo.ringTitle') && ring.props.title.includes('"rolling":95') && ring.props.title.includes('"monthly":60'), '三环提示显示 5 小时/周/月剩余')
@@ -227,11 +259,11 @@ try {
   const subscriptions = [
     {
       id: 'default', label: 'OpenCode Go', route: 'opencode-go', locked: true, configured: true, masked: 'oc_sk_…one',
-      usage: ringUsage,
+      tier: 'go', usage: ringUsage,
     },
     {
       id: 'key-2', label: 'OpenCode Go 2', route: 'opencode-go-2', locked: false, configured: true, masked: 'oc_sk_…two',
-      weight: 0.5,
+      weight: 0.5, tier: 'go-plus',
       usage: { ...ringUsage, rolling: { remainingPercent: 70 }, monthly: { ...ringUsage.monthly, remainingPercent: 90 } },
     },
   ]
@@ -253,13 +285,32 @@ try {
     check(rowChildren[1]?.type === 'input' && rowChildren[1].props.type === 'text' && rowChildren[1].props.value === subscriptions[index].label, '圆环后是预填默认名的可编辑 Key 名称输入框')
     check(rowChildren[2]?.type === 'input' && rowChildren[2].props.type === 'password', '名称输入框后是密钥输入框')
     check(rowChildren[2].props.placeholder.includes(subscriptions[index].masked) || rowChildren[2].props.placeholder.includes('opencodeGo.keyPlaceholder'), '密钥输入框占位显示脱敏 Key 或填写提示')
-    check(rowChildren[3]?.type === 'label' && rowChildren[3].props?.className === 'nlf-ogk-weight' && childrenOf(rowChildren[3])[1]?.type === 'input' && childrenOf(rowChildren[3])[1].props.type === 'number', '密钥输入框后是加权系数输入框')
-    check(childrenOf(rowChildren[3])[1]?.props.value === String(index === 0 ? 1 : 0.5), '加权系数输入框显示该 Key 的系数，默认 1')
+    check(rowChildren[3]?.type === 'label' && rowChildren[3].props?.className === 'nlf-ogk-tier' && childrenOf(rowChildren[3])[1]?.type === 'select', '密钥输入框后是套餐档位下拉')
+    const tierSelect = childrenOf(rowChildren[3])[1]
+    check(tierSelect.props.value === subscriptions[index].tier && childrenOf(tierSelect).length === 3 && childrenOf(tierSelect).some((option) => option.props.value === 'go-plus'), '档位下拉显示 Go / Go Plus / Go Teams 并回显当前档位')
+    check(rowChildren[4]?.type === 'label' && rowChildren[4].props?.className === 'nlf-ogk-weight' && childrenOf(rowChildren[4])[1]?.type === 'input' && childrenOf(rowChildren[4])[1].props.type === 'number', '档位后是权重系数输入框')
+    check(childrenOf(rowChildren[4])[1]?.props.value === String(index === 0 ? 1 : 0.5), '权重系数输入框显示该 Key 的系数，默认 1')
     check(rowChildren.some((child) => child?.type === 'button' && child.props.children === 'opencodeGo.saveKey'), '每行有保存按钮')
   }
   const settingsText = collectText(settingsTree).join(' ')
   check(settingsText.includes('opencodeGo.keysTitle') && settingsText.includes('opencodeGo.addKey'), '设置页显示 Key 列表标题与添加按钮')
   check(settingsText.includes('opencodeGo.selected'), '设置页显示当前推荐路由')
+  check(settingsText.includes('opencodeGo.policyTitle') && settingsText.includes('opencodeGo.thresholds') && settingsText.includes('opencodeGo.paceLabel') && settingsText.includes('opencodeGo.minRemainingLabel') && settingsText.includes('opencodeGo.savePolicy'), '设置页提供门槛、月/周占比、最低剩余金额与保存策略')
+  const collectNodes = (node, predicate, out = []) => {
+    if (node === null || node === undefined || typeof node !== 'object') return out
+    if (Array.isArray(node)) { node.forEach((item) => collectNodes(item, predicate, out)); return out }
+    if (predicate(node)) out.push(node)
+    childrenOf(node).forEach((item) => collectNodes(item, predicate, out))
+    return out
+  }
+  const policyInputs = collectNodes(settingsTree, (node) => node.type === 'input' && node.props?.className === 'nlf-ogk-policy-input')
+  check(policyInputs.length === 3 && policyInputs.map((node) => node.props.value).join(',') === '70,30,1', '策略输入框回显默认月/周占比 70/30 与最低金额 1')
+  const savePolicyButton = collectNodes(settingsTree, (node) => node.type === 'button' && node.props?.children === 'opencodeGo.savePolicy')[0]
+  componentTarget.actionCalls.length = 0
+  savePolicyButton?.props.onClick()
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  const policyCall = componentTarget.actionCalls[0]?.payload
+  check(policyCall?.action === 'policy' && policyCall.rolling === 10 && policyCall.weekly === 10 && policyCall.paceMonthly === 70 && policyCall.paceWeekly === 30 && policyCall.minRemainingUsd === 1, '保存策略动作提交门槛、月/周占比与最低金额')
   const buttonsIn = (row) => childrenOf(row).filter((child) => child?.type === 'button')
   check(buttonsIn(rows[0]).length === 1 && buttonsIn(rows[1]).length === 2, '默认 Key 行不可删除，额外 Key 行有删除按钮')
 
@@ -270,6 +321,7 @@ try {
     mainSummary: () => watchTarget.currentSummary,
     listState: null,
     loadCalls: 0,
+    loadArgs: [],
     catalogRefreshes: 0,
     selectCalls: [],
     listener: null,
@@ -280,7 +332,7 @@ try {
       models: [{ id: 'deepseek-v4.1-flash' }, { id: 'beam-contributor' }],
       selection: { route: 'opencode-go-2', subscriptionId: 'key-2', fallback: false },
     },
-    opencodeGoLoad: async () => { watchTarget.loadCalls += 1; return watchTarget.loadState },
+    opencodeGoLoad: async (force, model) => { watchTarget.loadCalls += 1; watchTarget.loadArgs.push({ force, model }); return watchTarget.loadState },
     refreshCatalogCache: async () => { watchTarget.catalogRefreshes += 1 },
     selectSessionModel: async (request) => { watchTarget.selectCalls.push(request); return { ok: true } },
     opencodeGoManualSessions: new Set(),
@@ -305,6 +357,7 @@ try {
   watchTarget.currentSummary = { id: 'sess-1', blank: true }
   await new Promise((resolve) => setTimeout(resolve, 30))
   check(watchTarget.loadCalls === 1 && watchTarget.catalogRefreshes === 1, '新空白会话触发一次刷新与目录重读')
+  check(watchTarget.loadArgs[0]?.force === true && watchTarget.loadArgs[0]?.model === 'deepseek-v4.1-flash', '新空白会话刷新时携带当前会话模型口径')
   check(watchTarget.selectCalls.length === 1 && watchTarget.selectCalls[0].sessionId === 'sess-1' && watchTarget.selectCalls[0].provider === 'opencode-go-2' && watchTarget.selectCalls[0].model === 'deepseek-v4.1-flash', '新会话切到推荐路由并保留模型')
   watchTarget.listener?.()
   await new Promise((resolve) => setTimeout(resolve, 20))
@@ -380,10 +433,12 @@ try {
     useOpencodeGoCurrentModel: () => pickerTarget.currentModel,
     isOpencodeGoRoute: helpers.isOpencodeGoRoute,
     opencodeGoSubscriptionInfo: helpers.opencodeGoSubscriptionInfo,
-    opencodeGoLoad: async () => ({ ...state, subscriptions }),
+    opencodeGoLoad: async (force, model) => { pickerTarget.initialLoadArgs = [...(pickerTarget.initialLoadArgs || []), { force, model }]; return { ...state, subscriptions } },
     selectSessionModel: async (request) => { pickerTarget.selectCalls.push(request); return { ok: true } },
     opencodeGoManualSessions: manualSessions,
-    opencodeGoSubscriptionScore: helpers.opencodeGoSubscriptionScore,
+    opencodeGoSubscriptionPace: helpers.opencodeGoSubscriptionPace,
+    opencodeGoPolicyOf: helpers.opencodeGoPolicyOf,
+    OpencodeGoUsageRing: OpencodeGoUsageRing,
     require: (name) => (name === 'react-dom' ? { createPortal: (node) => node } : {}),
     document: { body: {}, addEventListener() {}, removeEventListener() {} },
     pickerState: null,
@@ -418,6 +473,11 @@ try {
   const pickerTrigger = pickerRoot?.props?.children?.[0]
   check(pickerRoot?.props?.className === 'ogk_root' && pickerTrigger?.props?.className === 'ogk_trigger', 'OpenCode Go 路由显示独立 Key 选择器')
   check(pickerTrigger?.props?.['aria-label']?.includes('OpenCode Go') && childrenOf(pickerTrigger).some((child) => child?.props?.children === 'OpenCode Go'), '选择器按钮显示当前 Key 名称')
+  const triggerRing = childrenOf(pickerTrigger).find((child) => child?.props?.className === 'ogk_triggerRing')
+  check(triggerRing !== undefined && triggerRing?.props?.children?.type === OpencodeGoUsageRing, '选择器按钮包含当前 Key 的余额圆环')
+  check(childrenOf(pickerTrigger).some((child) => child?.type === 'svg' && child?.props?.className === 'ogk_keyIcon'), '选择器按钮使用 Key 图标替代 Key 文字')
+  check(!childrenOf(pickerTrigger).some((child) => child?.type === 'span' && child?.props?.className === 'ogk_prefix'), '选择器不再渲染 Key 文字前缀')
+  check(source.includes('@media (max-width:767px){.ogk_trigger{width:28px;max-width:28px;padding:0;gap:0;justify-content:center}.ogk_triggerRing,.ogk_label,.ogk_caret{display:none}'), '窄屏下 Key 选择器折叠为图标并隐藏余额圆环、名称与箭头')
   pickerTrigger.props.onClick()
   const openMenu = renderPicker()?.props?.children?.[1]
   const menuButtons = childrenOf(openMenu).filter((child) => child?.props?.role === 'menuitemradio')
@@ -427,17 +487,33 @@ try {
   const periodNode = findByClass(menuButtons[0], 'ogk_itemPeriod')
   check(childrenOf(nameRow)[0]?.props?.className === 'ogk_itemName' && childrenOf(nameRow)[1]?.props?.className === 'ogk_itemPeriod', 'Key 名称右侧紧跟订阅周期日期')
   check(periodNode !== null && periodNode !== undefined && periodNode.props.title === 'opencodeGo.keyPeriodTitle' && collectText(periodNode).join(' ').includes('opencodeGo.keyPeriod'), '订阅周期显示月度额度重置日期')
-  const scoresNode = childrenOf(menuButtons[0]).flatMap(function walk(node) { return Array.isArray(node?.props?.children) ? [node, ...node.props.children.flatMap(walk)] : [node] }).find((node) => node?.props?.className === 'ogk_itemScores')
-  check(scoresNode !== null && scoresNode !== undefined && collectText(scoresNode).join(' ').includes('opencodeGo.keyScores'), '选择器菜单显示余额分、到期分与综合分')
-  check(collectText(scoresNode ?? {}).join(' ').includes('"weight":"1"'), '选择器评分行显示加权系数')
-  check(typeof scoresNode?.props?.title === 'string' && scoresNode.props.title === 'opencodeGo.keyScoresTitle', '分数行悬停说明指向权重说明文案')
+  check(menuButtons.every((button) => findByClass(button, 'ogk_itemRing')?.props?.children?.type === OpencodeGoUsageRing), '选择器每个 Key 项左侧显示该 Key 的余额圆环')
+  const paceNode = findByClass(menuButtons[0], 'ogk_itemPace')
+  check(paceNode !== null && paceNode !== undefined && collectText(paceNode).join(' ').includes('opencodeGo.keyPace'), '选择器显示相对日期消耗与比例行')
+  check(collectText(paceNode ?? {}).join(' ').includes('"weight":"1"') && collectText(paceNode ?? {}).join(' ').includes('"monthlyUsed"'), '流速行携带权重、月/周已用与应耗')
+  check(typeof paceNode?.props?.title === 'string' && paceNode.props.title.startsWith('opencodeGo.keyPaceTitle'), '流速行悬停说明给出应耗与比例公式')
+  const amountsNode = findByClass(menuButtons[0], 'ogk_itemAmounts')
+  check(amountsNode !== null && amountsNode !== undefined && collectText(amountsNode).join(' ').includes('opencodeGo.keyAmount') && collectText(amountsNode).join(' ').includes('$'), '选择器显示按模型与档位换算的三档剩余金额')
+  check(typeof amountsNode?.props?.title === 'string' && amountsNode.props.title.startsWith('opencodeGo.keyAmountTitle'), '剩余金额行悬停说明换算口径与门槛')
   const unavailableSubscriptions = [{ ...subscriptions[0], usage: { ...ringUsage, state: 'permission', error: 'permission' } }, { ...subscriptions[1], usage: { ...ringUsage, state: 'permission', error: 'permission' } }]
   pickerTarget.useOpencodeGoState = () => ({ ...state, subscriptions: unavailableSubscriptions })
   pickerStates[0] = true
   const unavailableMenu = renderPicker()?.props?.children?.[1]
   const unavailableButtons = childrenOf(unavailableMenu).filter((child) => child?.props?.role === 'menuitemradio')
-  const unavailableScoreNodes = unavailableButtons.flatMap((button) => childrenOf(button).flatMap(function walk(node) { return Array.isArray(node?.props?.children) ? [node, ...node.props.children.flatMap(walk)] : [node] })).filter((node) => node?.props?.className === 'ogk_itemScores')
-  check(unavailableScoreNodes.length === 0, '用量不可用的 Key 不显示虚构分数')
+  const unavailablePaceNodes = unavailableButtons.flatMap((button) => collectNodes(button, (node) => node?.props?.className === 'ogk_itemPace' || node?.props?.className === 'ogk_itemAmounts'))
+  check(unavailablePaceNodes.length === 0, '用量不可用的 Key 不显示虚构流速与金额')
+  const lowSubscriptions = [
+    { ...subscriptions[0], usage: { ...ringUsage, monthly: { ...ringUsage.monthly, remainingPercent: 2 } } },
+    subscriptions[1],
+  ]
+  pickerTarget.currentModel = { provider: 'opencode-go', model: 'deepseek-v4-pro' }
+  pickerTarget.useOpencodeGoState = () => ({ ...state, subscriptions: lowSubscriptions })
+  pickerStates[0] = true
+  const lowAmountMenu = renderPicker()?.props?.children?.[1]
+  const lowAmountButtons = childrenOf(lowAmountMenu).filter((child) => child?.props?.role === 'menuitemradio')
+  const lowAmountNode = findByClass(lowAmountButtons[0], 'ogk_itemAmounts ogk_itemAmountsLow') || collectNodes(lowAmountButtons[0], (node) => typeof node?.props?.className === 'string' && node.props.className.includes('ogk_itemAmountsLow'))[0]
+  check(lowAmountNode !== undefined && collectText(lowAmountNode).join(' ').includes('opencodeGo.keyAmountBlocked'), '剩余金额低于门槛时高亮提示不参与自动选择')
+  pickerTarget.currentModel = { provider: 'opencode-go', model: 'deepseek-v4.1-flash' }
   pickerTarget.useOpencodeGoState = () => ({ ...state, subscriptions })
   menuButtons[1].props.onClick()
   await Promise.resolve()
@@ -448,8 +524,8 @@ try {
   // 自动选择：强制刷新后按最新推荐路由切换，并清除手动标记
   pickerTarget.currentModel = { provider: 'opencode-go-2', model: 'deepseek-v4.1-flash' }
   pickerTarget.loadArgs = []
-  pickerTarget.opencodeGoLoad = async (force) => {
-    pickerTarget.loadArgs.push(force)
+  pickerTarget.opencodeGoLoad = async (force, model) => {
+    pickerTarget.loadArgs.push({ force, model })
     return {
       ...state,
       subscriptions,
@@ -467,7 +543,7 @@ try {
   await Promise.resolve()
   await Promise.resolve()
   await new Promise((resolve) => setTimeout(resolve, 0))
-  check(pickerTarget.loadArgs.includes(true), '自动选择先强制刷新推荐结果')
+  check(pickerTarget.loadArgs.some((arg) => arg.force === true && arg.model === 'deepseek-v4.1-flash') && (pickerTarget.initialLoadArgs || []).some((arg) => arg.force === true && arg.model === 'deepseek-v4.1-flash'), '打开选择器与自动选择都携带当前模型强制刷新推荐结果')
   check(pickerTarget.selectCalls.length === 2 && pickerTarget.selectCalls[1].sessionId === 'sess-1' && pickerTarget.selectCalls[1].provider === 'opencode-go' && pickerTarget.selectCalls[1].model === 'deepseek-v4.1-flash', '自动选择切到推荐路由并保留当前模型')
   check(!manualSessions.has('sess-1') && pickerStates[0] === false, '自动选择成功后清除手动标记并关闭菜单')
   // 无推荐结果时给出失败提示并保留原状态与手动标记
@@ -549,7 +625,7 @@ try {
   const defaultTree = renderDefaultModelPicker({ defaultModel: { provider: 'opencode-go-2', model: 'glm-5.3' } }, catalog, { state: 'ready' })
   const defaultProviders = optionTexts(defaultTree, 'opencode-go-2')
   check(defaultProviders.length === 2 && defaultProviders[0].value === '' && defaultProviders[1].value === 'opencode-go' && defaultProviders[1].children === 'opencode-go', '新会话默认模型供应商下拉只列未选择与 opencode-go')
-  check(collectText(defaultTree).join(' ').includes('opencodeGo.keyScores') === false && !collectText(defaultTree).join(' ').includes('DeepSeek API'), '默认模型下拉不显示其他 provider')
+  check(collectText(defaultTree).join(' ').includes('opencodeGo.keyPace') === false && !collectText(defaultTree).join(' ').includes('DeepSeek API'), '默认模型下拉不显示其他 provider')
   const legacyDefault = renderDefaultModelPicker({ defaultModel: { provider: 'deepseek-api', model: 'deepseek-v4.1-flash' } }, catalog, { state: 'ready' })
   const legacyProviders = optionTexts(legacyDefault, 'deepseek-api')
   check(legacyProviders.some((option) => option.value === 'deepseek-api') && collectText(legacyDefault).join(' ').includes('defaultModel.openOnly'), '已保存的其他供应商原值保留显示并提示改选 opencode-go')

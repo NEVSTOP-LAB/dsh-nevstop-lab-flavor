@@ -1,22 +1,28 @@
 #!/usr/bin/env node
 /**
  * OpenCode Go 模型同步与多订阅校验：目录解析、免费判定、provider profile 映射、
- * 方案 A 选路、带 key 请求、多 Key 凭据隔离、缓存回退、并发去重与同源保护。
+ * 相对日期流速选路、带 key 请求、多 Key 凭据隔离、缓存回退、并发去重与同源保护。
  *
  * 只依赖 Node 内置模块；临时目录位于 `.tmp/opencode-go-verify`，跑完清理。
  */
-import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
+  DEFAULT_KEY_TIER,
   DEFAULT_KEY_WEIGHT,
+  DEFAULT_MIN_REMAINING_USD,
+  DEFAULT_PACE_WEIGHTS,
   MAX_KEY_WEIGHT,
   OPENCODE_GO_BASE_URL,
   OPENCODE_GO_MODELS_URL,
   buildOpencodeGoProfile,
+  evaluateOpencodeGoSubscriptions,
+  normalizeOpencodeGoPolicy,
+  normalizeOpencodeGoTier,
+  opencodeGoProgressOf,
   parseOpencodeGoModels,
   publicOpencodeGoModel,
   sameManagedProfile,
-  scoreOpencodeGoSubscription,
   selectOpencodeGoSubscription,
 } from '../../lib/opencode-go/models.js'
 import {
@@ -49,9 +55,9 @@ function jsonResponse(body, status = 200) {
 function usagePayload(rolling, weekly, monthly, status = 'ok') {
   return {
     usage: {
-      rolling: { status, percent: rolling, resetsAt: '2026-12-21T17:00:00.000Z' },
-      weekly: { status, percent: weekly, resetsAt: '2026-12-28T00:00:00.000Z' },
-      monthly: { status, percent: monthly, resetsAt: '2027-01-15T03:40:30.000Z' },
+      rolling: { status, percent: rolling, resetsAt: new Date(1000 + 3600 * 1000).toISOString() },
+      weekly: { status, percent: weekly, resetsAt: new Date(1000 + 2 * 24 * 3600 * 1000).toISOString() },
+      monthly: { status, percent: monthly, resetsAt: new Date(1000 + 10 * 24 * 3600 * 1000).toISOString() },
     },
   }
 }
@@ -207,7 +213,7 @@ try {
   const official = buildOpencodeGoProfile({ apiKeyEnv: 'OPENCODE_GO_API_KEY', baseURL: 'https://opencode.ai/zen/go/v1' }, models)
   check(official.baseURL === OPENCODE_GO_BASE_URL, '官方旧地址规范到统一入口')
 
-  // ---------- usage parsing and plan A selection ----------
+  // ---------- usage parsing and pace selection ----------
   const parsedUsage = parseOpencodeGoUsage(usagePayload(20, 50, 10), 1234)
   check(parsedUsage.state === 'ready' && parsedUsage.rolling.remainingPercent === 80 && parsedUsage.weekly.remainingPercent === 50 && parsedUsage.monthly.remainingPercent === 90, '解析三档剩余百分比')
   let badUsage = false
@@ -216,72 +222,118 @@ try {
   const makeSub = (id, route, usage, extra = {}) => ({
     id, route, label: id, configured: true, usage: { state: 'ready', at: 1, stale: false, ...usage }, ...extra,
   })
-  const freshUsage = (r, w, m, status = 'ok') => ({
-    rolling: { remainingPercent: r, status }, weekly: { remainingPercent: w, status }, monthly: { remainingPercent: m, status },
-  })
-  const candidates = [
-    makeSub('short-blocked', 'opencode-go-2', freshUsage(9, 90, 80)),
-    makeSub('lower-month', 'opencode-go-3', freshUsage(50, 40, 30)),
-    makeSub('monthly-leader', 'opencode-go-4', freshUsage(20, 20, 60)),
-  ]
-  const chosen = selectOpencodeGoSubscription(candidates)
-  check(chosen?.subscriptionId === 'monthly-leader' && chosen.route === 'opencode-go-4' && chosen.fallback === false, '方案 A 排除短窗口低于门槛者并选月余量最高')
-  const ties = [
-    makeSub('tie-lower-week', 'opencode-go-2', freshUsage(50, 30, 70)),
-    makeSub('tie-lower-rolling', 'opencode-go-3', freshUsage(15, 40, 70)),
-  ]
-  check(selectOpencodeGoSubscription(ties)?.subscriptionId === 'tie-lower-week', '综合分按 60% 月 + 25% 周 + 15% 的 5 小时余量加权求和')
-  const rollingTie = [
-    makeSub('roll-a', 'opencode-go-2', freshUsage(50, 40, 70)),
-    makeSub('roll-b', 'opencode-go-3', freshUsage(60, 40, 70)),
-  ]
-  check(selectOpencodeGoSubscription(rollingTie)?.subscriptionId === 'roll-b', '同月/周下 5 小时余量更高的 Key 综合分更高')
   const fixedNow = Date.parse('2026-12-20T00:00:00.000Z')
-  const usageAtOffsets = (r, w, m, rollingHours, weeklyDays, monthlyDays) => ({
-    rolling: { remainingPercent: r, status: 'ok', resetAt: new Date(fixedNow + rollingHours * 3600 * 1000).toISOString() },
-    weekly: { remainingPercent: w, status: 'ok', resetAt: new Date(fixedNow + weeklyDays * 24 * 3600 * 1000).toISOString() },
-    monthly: { remainingPercent: m, status: 'ok', resetAt: new Date(fixedNow + monthlyDays * 24 * 3600 * 1000).toISOString() },
+  const rollingReset = '2026-12-20T02:00:00.000Z'
+  const weeklyReset = '2026-12-23T00:00:00.000Z'
+  const monthlyReset = '2026-12-30T00:00:00.000Z'
+  const cycleUsage = (rolling = 100, weekly = 100, monthly = 100, extra = {}) => ({
+    rolling: { remainingPercent: rolling, status: 'ok', resetAt: rollingReset },
+    weekly: { remainingPercent: weekly, status: 'ok', resetAt: weeklyReset },
+    monthly: { remainingPercent: monthly, status: 'ok', resetAt: monthlyReset },
+    ...extra,
   })
-  const expiringSoon = makeSub('expiring-soon', 'opencode-go-2', usageAtOffsets(60, 60, 60, 1, 1, 3))
-  const expiringLater = makeSub('expiring-later', 'opencode-go-3', usageAtOffsets(65, 65, 65, 4, 6, 27))
-  const expiryChoice = selectOpencodeGoSubscription([expiringLater, expiringSoon], undefined, fixedNow)
-  check(expiryChoice?.subscriptionId === 'expiring-soon', '余额接近时更接近重置的 Key 获得到期加权')
-  check(expiryChoice?.expiryScore > 80 && expiryChoice?.balanceScore === 60, '选路结果携带余额分与到期分')
-  const clearBalanceLead = makeSub('clear-lead', 'opencode-go-3', usageAtOffsets(80, 80, 80, 4, 6, 27))
-  check(selectOpencodeGoSubscription([clearBalanceLead, expiringSoon], undefined, fixedNow)?.subscriptionId === 'clear-lead', '余额差距较大时仍优先余额更高者')
-  const unknownReset = makeSub('unknown-reset', 'opencode-go-3', freshUsage(60, 60, 60))
-  check(selectOpencodeGoSubscription([unknownReset, expiringSoon], undefined, fixedNow)?.subscriptionId === 'expiring-soon', '缺失重置时间不获得到期加权')
-  const weightedOther = makeSub('weighted-other', 'opencode-go-2', freshUsage(10, 10, 90), { weight: 0.2 })
-  const weightedOwn = makeSub('weighted-own', 'opencode-go-3', freshUsage(10, 10, 60), { weight: 1 })
-  const weightedChoice = selectOpencodeGoSubscription([weightedOther, weightedOwn], undefined, fixedNow)
-  check(weightedChoice?.subscriptionId === 'weighted-own' && weightedChoice?.weight === 1, '降低 Key 加权系数后自动选路优先其他 Key')
-  check(weightedChoice?.score === 32 && weightedChoice?.balanceScore === 40 && weightedChoice?.rawScore === 32, '加权综合分 = 加权系数 × 基础综合分并携带原始分')
-  const defaultWeighted = scoreOpencodeGoSubscription(weightedOwn, fixedNow)
-  const noWeightScored = scoreOpencodeGoSubscription({ ...weightedOwn, weight: undefined }, fixedNow)
-  check(noWeightScored.weight === DEFAULT_KEY_WEIGHT && noWeightScored.score === noWeightScored.rawScore && defaultWeighted.weight === 1, '未设置加权系数默认按 1 计算')
-  const zeroWeighted = selectOpencodeGoSubscription([makeSub('zero-weight', 'opencode-go-2', freshUsage(100, 100, 100), { weight: 0 }), weightedOwn], undefined, fixedNow)
-  check(zeroWeighted?.subscriptionId === 'weighted-own', '系数 0 的 Key 排序低于正系数 Key')
-  check(scoreOpencodeGoSubscription({ ...weightedOwn, weight: 99 }, fixedNow).weight === MAX_KEY_WEIGHT, '评分把超出范围的加权系数限制在 0–10')
-  const boundary = [makeSub('boundary', 'opencode-go-2', freshUsage(10, 10, 1))]
-  const boundaryChoice = selectOpencodeGoSubscription(boundary)
+  const flashModel = { id: 'deepseek-v4.1-flash', free: false, allowances: { go: 100, goPlus: 200, goTeams: 105 } }
+  const proModel = { id: 'deepseek-v4-pro', free: false, allowances: { go: 15, goPlus: 60, goTeams: 20 } }
+  const freeModel = { id: 'beam-contributor', free: true, allowances: null }
+  const policyDefaults = normalizeOpencodeGoPolicy({})
+  check(policyDefaults.thresholds.rolling === 10 && policyDefaults.thresholds.weekly === 10 && policyDefaults.paceWeights.monthly === DEFAULT_PACE_WEIGHTS.monthly && policyDefaults.paceWeights.weekly === DEFAULT_PACE_WEIGHTS.weekly && policyDefaults.minRemainingUsd === DEFAULT_MIN_REMAINING_USD, '策略默认 10/10 门槛、70/30 流速占比、$1 金额门槛')
+  const policyNormalized = normalizeOpencodeGoPolicy({ thresholds: { rolling: 150, weekly: -5 }, paceWeights: { monthly: 70, weekly: 20 }, minRemainingUsd: 9999 })
+  check(policyNormalized.thresholds.rolling === 100 && policyNormalized.thresholds.weekly === 0 && policyNormalized.paceWeights.monthly === 77.78 && policyNormalized.paceWeights.weekly === 22.22 && policyNormalized.minRemainingUsd === 1000, '策略清洗范围并归一化月/周占比')
+  check(normalizeOpencodeGoPolicy({ paceWeights: { monthly: 0, weekly: 0 } }).paceWeights.monthly === 70 && normalizeOpencodeGoPolicy({ minRemainingUsd: 0 }).minRemainingUsd === 0, '占比全 0 回退默认，金额门槛 0 可关闭')
+  check(normalizeOpencodeGoTier('go-plus') === 'go-plus' && normalizeOpencodeGoTier('bad') === DEFAULT_KEY_TIER, '套餐档位默认 Go 并归一化')
+  check(Math.abs(opencodeGoProgressOf(makeSub('p', 'opencode-go-2', cycleUsage()), 'monthly', fixedNow) - 2 / 3) < 1e-9 && Math.abs(opencodeGoProgressOf(makeSub('p', 'opencode-go-2', cycleUsage()), 'weekly', fixedNow) - 4 / 7) < 1e-9, '月周期按自然月、周周期按 7 天计算相对进度')
+
+  const paceA = makeSub('pace-a', 'opencode-go-2', cycleUsage(100, 100, 80))
+  const paceB = makeSub('pace-b', 'opencode-go-3', cycleUsage(100, 100, 30))
+  const paceChoice = selectOpencodeGoSubscription([paceA, paceB], {}, fixedNow)
+  check(paceChoice?.subscriptionId === 'pace-a' && paceChoice.fallback === false, '按相对日期应耗落后度选择最落后的 Key')
+  check(Math.abs(paceChoice.pace.monthly.targetPercent - 66.67) < 0.011 && Math.abs(paceChoice.pace.monthly.deficit - 46.67) < 0.011 && Math.abs(paceChoice.pace.ratio - 0.3) < 0.011, '月应耗 = 进度 × 100，落后度 = 应耗 − 实测，比例 = 实测 ÷ 应耗')
+  check(Math.abs(paceChoice.pace.weekly.targetPercent - 57.14) < 0.011 && paceChoice.amounts.mode === 'unknown', '周进度参与应耗计算；未带模型时金额标记未知且放行')
+
+  const weightedRows = evaluateOpencodeGoSubscriptions([
+    makeSub('weight-high', 'opencode-go-2', cycleUsage(100, 100, 60), { weight: 2 }),
+    makeSub('weight-low', 'opencode-go-3', cycleUsage(100, 100, 60), { weight: 1 }),
+  ], {}, fixedNow)
+  const highRow = weightedRows.find((row) => row.subscriptionId === 'weight-high')
+  const lowRow = weightedRows.find((row) => row.subscriptionId === 'weight-low')
+  check(highRow.weight === 2 && Math.abs(highRow.pace.monthly.targetPercent - 88.89) < 0.02 && Math.abs(lowRow.pace.monthly.targetPercent - 44.44) < 0.02, '权重按平均正权重归一：权重 2 的月应耗高于权重 1')
+  check(selectOpencodeGoSubscription([
+    makeSub('weight-high', 'opencode-go-2', cycleUsage(100, 100, 60), { weight: 2 }),
+    makeSub('weight-low', 'opencode-go-3', cycleUsage(100, 100, 60), { weight: 1 }),
+  ], {}, fixedNow)?.subscriptionId === 'weight-high', '权重更高的 Key 优先承担更多流量')
+  const singleWeighted = evaluateOpencodeGoSubscriptions([makeSub('only', 'opencode-go-2', cycleUsage(100, 100, 60), { weight: 9 })], {}, fixedNow)[0]
+  check(Math.abs(singleWeighted.pace.monthly.targetPercent - 66.67) < 0.011, '单个 Key 不会被自身权重加速')
+
+  const weeklyA = makeSub('weekly-a', 'opencode-go-2', cycleUsage(100, 15, 73))
+  const weeklyB = makeSub('weekly-b', 'opencode-go-3', cycleUsage(100, 100, 54))
+  check(selectOpencodeGoSubscription([weeklyA, weeklyB], {}, fixedNow)?.subscriptionId === 'weekly-b', '周消耗作为次要参考可影响最终选择')
+  check(selectOpencodeGoSubscription([weeklyA, weeklyB], { paceWeights: { monthly: 100, weekly: 0 } }, fixedNow)?.subscriptionId === 'weekly-a', '月/周流速占比可调：周占比 0 时只看月度')
+
+  const zeroEligible = selectOpencodeGoSubscription([
+    makeSub('positive-fails', 'opencode-go-2', cycleUsage(5, 100, 80), { weight: 1 }),
+    makeSub('zero-eligible', 'opencode-go-3', cycleUsage(100, 100, 100), { weight: 0 }),
+  ], {}, fixedNow)
+  check(zeroEligible?.subscriptionId === 'zero-eligible', '没有正权重合格 Key 时 0 权重才参与')
+  const positivePreferred = selectOpencodeGoSubscription([
+    makeSub('positive-ahead', 'opencode-go-2', cycleUsage(100, 10, 10), { weight: 1 }),
+    makeSub('zero-unused', 'opencode-go-3', cycleUsage(100, 100, 100), { weight: 0 }),
+  ], {}, fixedNow)
+  check(positivePreferred?.subscriptionId === 'positive-ahead', '存在正权重合格 Key 时不选 0 权重 Key')
+
+  const missingReset = makeSub('missing-reset', 'opencode-go-2', cycleUsage(100, 100, 100, {
+    weekly: { remainingPercent: 100, status: 'ok', resetAt: 'not-a-date' },
+    monthly: { remainingPercent: 100, status: 'ok', resetAt: null },
+  }))
+  check(opencodeGoProgressOf(missingReset, 'monthly', fixedNow) === 0 && opencodeGoProgressOf(missingReset, 'weekly', fixedNow) === 0, '缺失或无效重置时间的窗口进度按 0')
+  check(selectOpencodeGoSubscription([
+    missingReset,
+    makeSub('valid-reset', 'opencode-go-3', cycleUsage(100, 100, 100)),
+  ], {}, fixedNow)?.subscriptionId === 'valid-reset', '缺失重置时间不获得提前消耗额度')
+
+  const flashChoice = selectOpencodeGoSubscription([makeSub('flash-key', 'opencode-go-2', cycleUsage(100, 100, 2))], { model: flashModel }, fixedNow)
+  check(flashChoice?.amounts.mode === 'paid' && flashChoice.amounts.allowance === 100 && flashChoice.amounts.remaining?.monthly === 2 && flashChoice.amounts.remaining?.weekly === 50 && flashChoice.amounts.remaining?.rolling === 20 && flashChoice.amounts.pass === true, '按 Go 档位月额度与 20%/50%/100% 窗口比例换算剩余金额')
+  check(flashChoice?.modelId === 'deepseek-v4.1-flash' && flashChoice?.tier === 'go', '选路结果携带模型与档位口径')
+  const proChoice = selectOpencodeGoSubscription([makeSub('flash-key', 'opencode-go-2', cycleUsage(100, 100, 2))], { model: proModel }, fixedNow)
+  check(proChoice === null, '任一窗口剩余金额低于门槛时不参与自动选路（硬门槛返回无推荐）')
+  const proPlusChoice = selectOpencodeGoSubscription([makeSub('flash-key', 'opencode-go-2', cycleUsage(100, 100, 2), { tier: 'go-plus' })], { model: proModel }, fixedNow)
+  check(proPlusChoice?.amounts.allowance === 60 && proPlusChoice.amounts.remaining?.monthly === 1.2 && proPlusChoice.amounts.pass === true, 'Go Plus 档位按更高月额度换算，月剩余 $1.20 通过门槛')
+  const proTeamsChoice = selectOpencodeGoSubscription([makeSub('flash-key', 'opencode-go-2', cycleUsage(100, 100, 2), { tier: 'go-teams' })], { model: proModel }, fixedNow)
+  check(proTeamsChoice === null, 'Go Teams 档位按自身月额度换算，月剩余 $0.40 不通过门槛')
+  const rollingAmountRows = evaluateOpencodeGoSubscriptions([
+    makeSub('rolling-short', 'opencode-go-2', cycleUsage(12, 100, 100)),
+    makeSub('healthy', 'opencode-go-3', cycleUsage(100, 100, 60)),
+  ], { model: proModel }, fixedNow)
+  const rollingShort = rollingAmountRows.find((row) => row.subscriptionId === 'rolling-short')
+  check(rollingShort.percentOk === true && rollingShort.amountOk === false && rollingShort.eligible === false, '5 小时百分比过门槛但金额不足时仍被排除')
+  check(selectOpencodeGoSubscription([
+    makeSub('rolling-short', 'opencode-go-2', cycleUsage(12, 100, 100)),
+    makeSub('healthy', 'opencode-go-3', cycleUsage(100, 100, 60)),
+  ], { model: proModel }, fixedNow)?.subscriptionId === 'healthy', '金额不足的 Key 不进入排序，改选金额达标者')
+  check(selectOpencodeGoSubscription([makeSub('free-key', 'opencode-go-2', cycleUsage(100, 100, 2))], { model: freeModel }, fixedNow)?.amounts.mode === 'free', '免费模型不占额度，不受金额门槛限制')
+  check(selectOpencodeGoSubscription([makeSub('pro-key', 'opencode-go-2', cycleUsage(100, 100, 2))], { model: proModel, minRemainingUsd: 0 }, fixedNow)?.subscriptionId === 'pro-key', '金额门槛为 0 时关闭金额限制')
+  const fallbackByAmount = selectOpencodeGoSubscription([
+    makeSub('amount-blocked', 'opencode-go-2', cycleUsage(100, 100, 2)),
+    makeSub('percent-blocked', 'opencode-go-3', cycleUsage(100, 70, 50)),
+  ], { model: proModel, thresholds: { rolling: 10, weekly: 80 } }, fixedNow)
+  check(fallbackByAmount?.subscriptionId === 'percent-blocked' && fallbackByAmount.fallback === true && fallbackByAmount.reason === 'no-eligible', '无合格 Key 时只在金额达标的新鲜 Key 中按落后度兜底')
+
+  const boundary = [makeSub('boundary', 'opencode-go-2', cycleUsage(10, 10, 1))]
+  const boundaryChoice = selectOpencodeGoSubscription(boundary, {}, fixedNow)
   check(boundaryChoice?.subscriptionId === 'boundary' && boundaryChoice.fallback === false, '短窗口余量等于门槛仍合格')
-  const fallback = selectOpencodeGoSubscription([
-    makeSub('score-low', 'opencode-go-2', freshUsage(50, 50, 0)),
-    makeSub('score-high', 'opencode-go-3', freshUsage(90, 90, 0)),
-  ])
-  check(fallback?.subscriptionId === 'score-high' && fallback.fallback === true && fallback.reason === 'no-eligible', '全部不合格时按综合余量兜底')
   const stale = selectOpencodeGoSubscription([
-    makeSub('stale-ready', 'opencode-go-2', freshUsage(100, 100, 100), { usage: { state: 'ready', at: 1, stale: true, ...freshUsage(100, 100, 100) } }),
-    makeSub('fresh-low', 'opencode-go-3', freshUsage(11, 11, 11)),
-  ])
-  check(stale?.subscriptionId === 'fresh-low' && stale.fallback === false, '陈旧缓存不参与方案 A 排序')
+    makeSub('stale-ready', 'opencode-go-2', cycleUsage(100, 100, 100), { usage: { state: 'ready', at: 1, stale: true, ...cycleUsage(100, 100, 100) } }),
+    makeSub('fresh-low', 'opencode-go-3', cycleUsage(11, 11, 11)),
+  ], {}, fixedNow)
+  check(stale?.subscriptionId === 'fresh-low' && stale.fallback === false, '陈旧缓存不参与排序')
   const staleOnly = selectOpencodeGoSubscription([
-    makeSub('stale', 'opencode-go-2', freshUsage(100, 100, 100), { usage: { state: 'ready', at: 1, stale: true, ...freshUsage(100, 100, 100) } }),
-  ])
+    makeSub('stale', 'opencode-go-2', cycleUsage(100, 100, 100), { usage: { state: 'ready', at: 1, stale: true, ...cycleUsage(100, 100, 100) } }),
+  ], {}, fixedNow)
   check(staleOnly?.subscriptionId === 'stale' && staleOnly.fallback === true && staleOnly.reason === 'usage-unavailable', '全部查询失败时按配置顺序取第一个已配置 Key')
-  check(selectOpencodeGoSubscription([makeSub('off', 'opencode-go-2', freshUsage(100, 100, 100), { configured: false })]) === null, '未配置 Key 不参与选择')
-  const limited = selectOpencodeGoSubscription([makeSub('limited', 'opencode-go-2', freshUsage(100, 100, 100, 'rate-limited'))])
+  check(selectOpencodeGoSubscription([makeSub('off', 'opencode-go-2', cycleUsage(100, 100, 100), { configured: false })], {}, fixedNow) === null, '未配置 Key 不参与选择')
+  const limited = selectOpencodeGoSubscription([makeSub('limited', 'opencode-go-2', cycleUsage(0, 100, 100, { rolling: { remainingPercent: 0, status: 'rate-limited', resetAt: rollingReset } }))], {}, fixedNow)
   check(limited?.fallback === true, 'rate-limited 状态使 Key 不合格')
+  const weightedOutOfRange = evaluateOpencodeGoSubscriptions([makeSub('over', 'opencode-go-2', cycleUsage(), { weight: 99 })], {}, fixedNow)[0]
+  check(weightedOutOfRange.weight === MAX_KEY_WEIGHT, '超出范围的权重限制在 0–10')
 
   // ---------- host service: default key, models, prices, provider route ----------
   const cacheFile = join(tempRoot, 'cache', 'opencode-go.json')
@@ -291,6 +343,7 @@ try {
   const initial = await service.getState()
   check(initial.configured === true && initial.status === 'idle' && initial.models.length === 0, '初始状态读取现有默认订阅')
   check(initial.subscriptions.length === 1 && initial.subscriptions[0].route === 'opencode-go' && initial.subscriptions[0].locked === true && initial.subscriptions[0].configured === true, '从现有 opencode-go provider 恢复默认 Key 行')
+  check(initial.subscriptions[0].tier === 'go' && initial.thresholds.rolling === 10 && initial.paceWeights.monthly === 70 && initial.paceWeights.weekly === 30 && initial.minRemainingUsd === 1, '默认订阅档位与可调策略带默认值')
   const refreshed = await service.refresh({ force: true })
   check(refreshed.configured === true && refreshed.status === 'ready' && refreshed.models.length === 6 && refreshed.error === null, '刷新拉取模型目录并标记 ready（错误：' + String(refreshed.error) + '）')
   check(refreshed.refreshing === false, '刷新响应返回 refreshing:false，界面不会卡在刷新中')
@@ -303,6 +356,7 @@ try {
   check(written.api === 'openai-completions' && written.models.length === 6 && written.apiKeyEnv === 'OPENCODE_GO_API_KEY' && written.headers['x-keep'] === '1', '写入目标 provider 且保留其他字段')
   check(host.updates[0]?.patch?.providers?.opencode?.apiKeyEnv === 'OPENCODE_API_KEY', '保留其他 provider')
   check(refreshed.selection?.route === 'opencode-go' && refreshed.selection.fallback === false, '单个合格 Key 被选为推荐路由')
+  check(refreshed.selection?.pace && typeof refreshed.selection.pace.monthly.targetPercent === 'number' && refreshed.selection?.amounts?.mode === 'unknown', '推荐结果携带流速口径与金额字段')
   check(refreshed.subscriptions[0].usage?.rolling.remainingPercent === 95 && refreshed.subscriptions[0].usage?.monthly.remainingPercent === 60, '默认 Key 的用量展示在订阅状态中')
   check(!JSON.stringify(refreshed).includes('key-one') && !JSON.stringify(host.value).includes('key-one'), '状态与配置不包含明文 key')
   check(existsSync(cacheFile), '写入模型与订阅缓存文件')
@@ -317,7 +371,8 @@ try {
   check(host.setCalls.length === 1 && host.setCalls[0].ref === 'OPENCODE_GO_API_KEY_2' && host.refs.get('OPENCODE_GO_API_KEY_2') === 'key-two', '新增 Key 写入 DSH 凭据 refs 而非插件配置')
   check(added.subscriptions.length === 2 && added.subscriptions.some((sub) => sub.route === 'opencode-go-2' && sub.configured === true), '新增订阅出现在状态中')
   check(added.subscriptions.find((sub) => sub.id === 'key-2')?.weight === DEFAULT_KEY_WEIGHT, '新增 Key 的加权系数默认为 1')
-  check(added.selection?.route === 'opencode-go-2' && added.selection.subscriptionId === 'key-2' && added.selection.fallback === false, '方案 A 在多 Key 中按月余量最高选择第二个订阅')
+  check(added.subscriptions.find((sub) => sub.id === 'key-2')?.tier === 'go', '新增 Key 默认套餐档位为 Go')
+  check(added.selection?.route === 'opencode-go-2' && added.selection.subscriptionId === 'key-2' && added.selection.fallback === false, '多 Key 中按相对日期流速选择第二个订阅')
   check(added.selection.remaining.monthly === 90 && added.selection.remaining.weekly === 80 && added.selection.remaining.rolling === 70, '推荐结果携带三档剩余比例')
   const multi = host.updates[host.updates.length - 1]?.patch?.providers || {}
   check(multi?.['opencode-go']?.models?.length === 6 && multi?.['opencode-go-2']?.models?.length === 6, '所有订阅路由都写入最新模型列表')
@@ -348,6 +403,7 @@ try {
   check(reweighted.selection?.route === 'opencode-go' && reweighted.selection?.weight === 1, '降低其他 Key 系数后自动选路转向未降权的 Key')
   const cacheAfterWeight = JSON.parse(readFileSync(cacheFile, 'utf8'))
   check(cacheAfterWeight.subscriptions.find((sub) => sub.id === 'key-2')?.weight === 0.2 && cacheAfterWeight.subscriptions.find((sub) => sub.id === 'default')?.weight === 1, '加权系数写入缓存，默认 Key 保持 1')
+  check(cacheAfterWeight.paceWeights?.monthly === 70 && cacheAfterWeight.minRemainingUsd === 1 && cacheAfterWeight.subscriptions.find((sub) => sub.id === 'key-2')?.tier === 'go', '策略与档位写入缓存')
   const reloadedWeights = await createOpencodeGoService(ctx, { cacheFile, now: () => 1000, fetch: makeFetch([]) }).getState()
   check(reloadedWeights.subscriptions.find((sub) => sub.id === 'key-2')?.weight === 0.2, '重载缓存保留加权系数')
   let invalidHighWeight = false
@@ -383,6 +439,36 @@ try {
   check(raised.thresholds.rolling === 80 && raised.selection?.route === 'opencode-go' && raised.selection.fallback === false, '提高短窗口门槛后改用仍合格的默认 Key')
   const normalized = await thresholdService.setThresholds({ rolling: 150, weekly: -5 })
   check(normalized.thresholds.rolling === 100 && normalized.thresholds.weekly === 0, '门槛清洗到 0–100')
+  const modelPolicy = await thresholdService.setPolicy({
+    rolling: 10, weekly: 10, paceMonthly: 70, paceWeekly: 20, minRemainingUsd: 1,
+  }, 'glm-5.3-fast')
+  check(modelPolicy.paceWeights.monthly === 77.78 && modelPolicy.paceWeights.weekly === 22.22 && modelPolicy.minRemainingUsd === 1, '策略保存归一化月/周占比与最低金额')
+  check(modelPolicy.selection?.modelId === 'glm-5.3-fast' && modelPolicy.selection?.amounts?.mode === 'paid' && modelPolicy.selection?.amounts?.allowance === 20, '选路按当前模型与档位换算剩余金额')
+  const pricey = await thresholdService.setPolicy({ minRemainingUsd: 1000 }, 'glm-5.3-fast')
+  check(pricey.minRemainingUsd === 1000 && pricey.selection === null, '所有 Key 金额低于门槛时返回无推荐（不兜底硬选）')
+  await thresholdService.setPolicy({ minRemainingUsd: 1 }, 'glm-5.3-fast')
+  const tiered = await thresholdService.saveKey({ id: 'key-2', tier: 'go-plus', model: 'glm-5.3-fast' })
+  check(tiered.subscriptions.find((sub) => sub.id === 'key-2')?.tier === 'go-plus', '已有 Key 可只修改套餐档位保存')
+  check(tiered.selection?.amounts?.allowance === 80, 'Go Plus 档位改用模型目录 goPlus 月额度')
+  let invalidTier = false
+  try { await thresholdService.saveKey({ id: 'key-2', tier: 'vip' }) } catch (error) { invalidTier = error.message === 'invalid-tier' }
+  check(invalidTier, '不支持的套餐档位被拒绝')
+  const reloadedPolicy = await createOpencodeGoService(ctx, { cacheFile, now: () => 1500, fetch: makeFetch([]) }).getState()
+  check(reloadedPolicy.paceWeights.monthly === 77.78 && reloadedPolicy.minRemainingUsd === 1 && reloadedPolicy.subscriptions.find((sub) => sub.id === 'key-2')?.tier === 'go-plus', '重载缓存保留策略与套餐档位')
+  const legacyCacheFile = join(tempRoot, 'legacy-policy-cache.json')
+  writeFileSync(legacyCacheFile, JSON.stringify({
+    version: 2,
+    fetchedAt: 500,
+    appliedAt: 500,
+    thresholds: { rolling: 10, weekly: 10 },
+    models,
+    subscriptions: [{
+      id: 'default', label: 'OpenCode Go', route: 'opencode-go', ref: 'OPENCODE_GO_API_KEY', locked: true, weight: 1,
+      usage: { state: 'ready', at: 500, stale: false, rolling: { status: 'ok', usedPercent: 5, remainingPercent: 95, resetAt: new Date(500 + 3600 * 1000).toISOString() }, weekly: { status: 'ok', usedPercent: 20, remainingPercent: 80, resetAt: new Date(500 + 2 * 24 * 3600 * 1000).toISOString() }, monthly: { status: 'ok', usedPercent: 40, remainingPercent: 60, resetAt: new Date(500 + 10 * 24 * 3600 * 1000).toISOString() } },
+    }],
+  }))
+  const legacyLoaded = await createOpencodeGoService(makeHost().ctx, { cacheFile: legacyCacheFile, now: () => 1000, fetch: makeFetch([]) }).getState()
+  check(legacyLoaded.subscriptions[0].tier === 'go' && legacyLoaded.paceWeights.monthly === 70 && legacyLoaded.paceWeights.weekly === 30 && legacyLoaded.minRemainingUsd === 1 && legacyLoaded.subscriptions[0].usage?.state === 'ready', '旧版缓存缺少档位与策略字段时自动补默认值并保留用量')
 
   const fallbackHost = makeHost()
   const failCounts = []
@@ -469,6 +555,18 @@ try {
   let capturedSave = null
   await handleOpencodeGoKeys({ saveKey: async (input) => { capturedSave = input; return { subscriptions: [] } } }, withBody('{"action":"save","label":"我的 Key","key":"secret","weight":0.4}'), res)
   check(routeStatus === 200 && capturedSave?.label === '我的 Key' && capturedSave?.key === 'secret' && capturedSave?.weight === 0.4, 'Key 管理路由把 label 与 weight 转发给 saveKey')
+  routeStatus = 0
+  routeBody = null
+  let capturedPolicy = null
+  await handleOpencodeGoKeys({
+    setPolicy: async (input, model) => { capturedPolicy = { input, model }; return { selection: null } },
+  }, withBody('{"action":"policy","rolling":15,"weekly":20,"paceMonthly":80,"paceWeekly":20,"minRemainingUsd":2.5,"model":"glm-5.3-fast"}'), res)
+  check(routeStatus === 200 && capturedPolicy?.input?.rolling === 15 && capturedPolicy?.input?.paceMonthly === 80 && capturedPolicy?.input?.minRemainingUsd === 2.5 && capturedPolicy?.model === 'glm-5.3-fast', '策略动作把门槛、占比、最低金额与模型口径转给 setPolicy')
+  routeStatus = 0
+  routeBody = null
+  let capturedTier = null
+  await handleOpencodeGoKeys({ saveKey: async (input) => { capturedTier = input; return { subscriptions: [] } } }, withBody('{"action":"save","id":"key-2","tier":"go-plus","model":"glm-5.3-fast"}'), res)
+  check(routeStatus === 200 && capturedTier?.tier === 'go-plus' && capturedTier?.model === 'glm-5.3-fast', '保存 Key 路由转发档位与模型口径')
   routeStatus = 0
   routeBody = null
   await handleOpencodeGoKeys({ saveKey: async () => { throw new Error('invalid-weight') } }, withBody('{"action":"save","id":"x","weight":11}'), res)
