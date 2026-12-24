@@ -120,11 +120,15 @@
   }
   .side-machine img { width: 16px; height: 16px; flex: none; }
   .side-machine-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+  .side-machine-line { display: flex; align-items: baseline; min-width: 0; overflow: hidden; }
   .side-machine-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .side-machine-version { flex: none; white-space: pre; font-size: 10px; color: #7f848d; }
   .side-machine-meta { display: flex; align-items: baseline; min-width: 0; }
   .side-machine-profile { flex: none; font-size: 10px; line-height: 13px; color: #7f848d; white-space: nowrap; }
   .side-machine-profile::after { content: " · "; }
-  .side-machine-usage { min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; line-height: 13px; color: #7f848d; font-variant-numeric: tabular-nums; }
+  .side-machine-usage { display: flex; align-items: baseline; min-width: 0; flex: 0 1 auto; overflow: hidden; white-space: nowrap; font-size: 10px; line-height: 13px; color: #7f848d; font-variant-numeric: tabular-nums; }
+  .side-machine-usage span { flex: none; white-space: nowrap; }
+  .side-machine-mem { color: #f2b84b; }
   .avatar {
     width: 26px; height: 26px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
     background: linear-gradient(135deg, #5686fe, #8b5cf6); font-size: 11px; font-weight: 700; color: #fff; flex: none;
@@ -442,10 +446,13 @@
       <div class="side-machine">
         <img src="../icons/machine.svg" alt="">
         <span class="side-machine-text">
-          <span class="side-machine-name">DESKTOP-9K2F</span>
+          <span class="side-machine-line">
+            <span class="side-machine-name">DESKTOP-9K2F</span>
+            <span class="side-machine-version"> | DSH:0.3.0-rc.5</span>
+          </span>
           <span class="side-machine-meta">
             <span class="side-machine-profile">profile: web</span>
-            <span class="side-machine-usage">CPU: 12% · 内存: 63%</span>
+            <span class="side-machine-usage"><span class="side-machine-cpu">CPU: 12%</span><span class="side-machine-sep"> · </span><span class="side-machine-mem">内存: 63%</span></span>
           </span>
         </span>
       </div>
@@ -640,7 +647,7 @@
           <span class="card-ico"><img src="../icons/machine.svg" alt=""></span>
           <span class="card-text">
             <span class="card-title">本机标识</span>
-            <span class="card-desc">侧栏底部显示 DESKTOP-9K2F · profile: web 与 CPU/内存占用、标签页标题同前缀</span>
+            <span class="card-desc">侧栏底部显示本机名、DSH 版本、profile 与分档着色的 CPU/内存</span>
           </span>
           <span class="card-actions"><span class="gear"><svg class="ui"><use href="#i-gear"/></svg></span><span class="toggle"></span></span>
         </div>
