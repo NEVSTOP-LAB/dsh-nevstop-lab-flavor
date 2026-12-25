@@ -14,12 +14,14 @@ import {
   DEFAULT_PACE_WEIGHTS,
   MAX_KEY_WEIGHT,
   OPENCODE_GO_BASE_URL,
+  OPENCODE_GO_EXHAUSTION_PENALTY,
   OPENCODE_GO_MODELS_URL,
   buildOpencodeGoProfile,
   effectiveOpencodeGoRemaining,
   evaluateOpencodeGoSubscriptions,
   normalizeOpencodeGoPolicy,
   normalizeOpencodeGoTier,
+  opencodeGoExhaustionPenalty,
   opencodeGoProgressOf,
   parseOpencodeGoModels,
   publicOpencodeGoModel,
@@ -251,6 +253,21 @@ try {
   check(paceChoice?.subscriptionId === 'pace-a' && paceChoice.fallback === false, '按相对日期应耗落后度选择最落后的 Key')
   check(Math.abs(paceChoice.pace.monthly.targetPercent - 66.67) < 0.011 && Math.abs(paceChoice.pace.monthly.deficit - 46.67) < 0.011 && Math.abs(paceChoice.pace.ratio - 0.3) < 0.011, '月应耗 = 进度 × 100，落后度 = 应耗 − 实测，比例 = 实测 ÷ 应耗')
   check(Math.abs(paceChoice.pace.weekly.targetPercent - 57.14) < 0.011 && paceChoice.amounts.mode === 'unknown', '周进度参与应耗计算；未带模型时金额标记未知且放行')
+
+  check(OPENCODE_GO_EXHAUSTION_PENALTY === 10 && opencodeGoExhaustionPenalty(100) === 0 && Math.abs(opencodeGoExhaustionPenalty(50) - 10 * Math.log(0.5)) < 1e-9 && opencodeGoExhaustionPenalty(0) === -Infinity && opencodeGoExhaustionPenalty(null) === 0, '耗尽惩罚 = 10 × ln(真实剩余比例)，满余量为 0、耗尽为负无穷')
+  const paceRows = evaluateOpencodeGoSubscriptions([
+    makeSub('pace-near', 'opencode-go-2', cycleUsage(100, 100, 1)),
+    makeSub('pace-empty', 'opencode-go-3', cycleUsage(100, 100, 0)),
+    makeSub('pace-fresh', 'opencode-go-4', cycleUsage(100, 100, 100)),
+  ], {}, fixedNow)
+  const nearRow = paceRows.find((row) => row.subscriptionId === 'pace-near')
+  const emptyRow = paceRows.find((row) => row.subscriptionId === 'pace-empty')
+  const expectedNearMonthly = ((2 / 3) * 100 - 99) + 10 * Math.log(0.01)
+  const expectedNearWeekly = ((4 / 7) * 100 - 98) + 10 * Math.log(0.02)
+  check(Math.abs(nearRow.pace.monthly.deficit - ((2 / 3) * 100 - 99)) < 0.011 && Math.abs(nearRow.pace.monthly.penalty - 10 * Math.log(0.01)) < 0.011 && Math.abs(nearRow.pace.monthly.adjusted - expectedNearMonthly) < 0.011, '公开 pace 保留线性 deficit，并给出月耗尽惩罚与月有效落后度')
+  check(Math.abs(nearRow.pace.weekly.deficit - ((4 / 7) * 100 - 98)) < 0.011 && Math.abs(nearRow.pace.weekly.penalty - 10 * Math.log(0.02)) < 0.011 && Math.abs(nearRow.pace.weekly.adjusted - expectedNearWeekly) < 0.011, '周真实剩余被月剩余封顶后同样计算耗尽惩罚与有效落后度')
+  check(Math.abs(nearRow.pace.score - (0.7 * expectedNearMonthly + 0.3 * expectedNearWeekly)) < 0.02, '综合分按 70% 月 + 30% 周有效落后度计算')
+  check(emptyRow.pace.score === null && emptyRow.pace.monthly.penalty === null && emptyRow.pace.monthly.adjusted === null && Number.isFinite(emptyRow.pace.monthly.deficit), '完全耗尽时 Host 公开 JSON 的分数与负无穷项为 null，线性 deficit 仍保留')
 
   const weightedRows = evaluateOpencodeGoSubscriptions([
     makeSub('weight-high', 'opencode-go-2', cycleUsage(100, 100, 60), { weight: 2 }),
