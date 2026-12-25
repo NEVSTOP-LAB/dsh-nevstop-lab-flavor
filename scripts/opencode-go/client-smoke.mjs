@@ -117,7 +117,7 @@ try {
   const helpers = evaluate(
     storeBlock,
     helperScope,
-    '{ normalizeOpencodeGoState, applyOpencodeGoState, isOpencodeGoRoute, opencodeGoModelInfo, opencodeGoSubscriptionInfo, modelDisplayName, opencodeGoAction, opencodeGoStore, opencodeGoWeightOf, opencodeGoTierOf, opencodeGoPolicyOf, opencodeGoProgressOf, opencodeGoRealRemaining, opencodeGoSubscriptionPace, OPENCODE_GO_TIERS }',
+    '{ normalizeOpencodeGoState, applyOpencodeGoState, isOpencodeGoRoute, opencodeGoModelInfo, opencodeGoSubscriptionInfo, modelDisplayName, opencodeGoAction, opencodeGoStore, opencodeGoWeightOf, opencodeGoTierOf, opencodeGoPolicyOf, opencodeGoProgressOf, opencodeGoRealRemaining, opencodeGoExhaustionPenalty, opencodeGoSubscriptionPace, formatOpencodeGoComposite, OPENCODE_GO_TIERS, OPENCODE_GO_EXHAUSTION_PENALTY }',
   )
   const state = helpers.normalizeOpencodeGoState({
     configured: true,
@@ -159,7 +159,8 @@ try {
   const paceState = { ...state, models: state.models, subscriptions: state.subscriptions.map((sub) => ({ ...sub, weight: 1 })) }
   const scoreA = helpers.opencodeGoSubscriptionPace(scoreSub, paceState, fixedNow, 'deepseek-v4.1-flash')
   check(Math.abs(scoreA.target.monthly - (2 / 3) * 100) < 1e-9 && Math.abs(scoreA.target.weekly - (4 / 7) * 100) < 1e-9, '客户端应耗 = 相对进度 × 100 × 权重归一因子')
-  check(Math.abs(scoreA.deficit.monthly - (2 / 3 * 100 - 60)) < 1e-9 && Math.abs(scoreA.score - (0.7 * scoreA.deficit.monthly + 0.3 * scoreA.deficit.weekly)) < 1e-9, '客户端综合落后度按 70% 月 + 30% 周计算')
+  check(Math.abs(scoreA.deficit.monthly - (2 / 3 * 100 - 60)) < 1e-9 && Math.abs(scoreA.penalty.monthly - 10 * Math.log(0.4)) < 1e-9 && Math.abs(scoreA.penalty.weekly - 10 * Math.log(0.5)) < 1e-9 && Math.abs(scoreA.adjusted.monthly - (scoreA.deficit.monthly + scoreA.penalty.monthly)) < 1e-9 && Math.abs(scoreA.score - (0.7 * scoreA.adjusted.monthly + 0.3 * scoreA.adjusted.weekly)) < 1e-9, '客户端 linear deficit、耗尽惩罚与 70% 月 + 30% 周有效落后度同公式')
+  check(helpers.OPENCODE_GO_EXHAUSTION_PENALTY === 10 && helpers.opencodeGoExhaustionPenalty(100) === 0 && helpers.opencodeGoExhaustionPenalty(0) === -Infinity && helpers.opencodeGoExhaustionPenalty(null) === 0, '客户端耗尽惩罚 = 10 × ln(真实剩余比例)，满余量为 0、耗尽为负无穷')
   check(Math.abs(scoreA.ratio - 0.9) < 1e-9, '客户端比例 = 月已用 ÷ 月应耗')
   check(scoreA.amounts.mode === 'paid' && scoreA.amounts.allowance === 100 && Math.abs(scoreA.amounts.remaining.monthly - 40) < 1e-9 && Math.abs(scoreA.amounts.remaining.weekly - 25) < 1e-9 && Math.abs(scoreA.amounts.remaining.rolling - 12) < 1e-9 && scoreA.amounts.pass === true, '客户端按模型月额度与 20%/50%/100% 换算剩余金额')
   const constrainedSub = {
@@ -174,8 +175,15 @@ try {
   const constrainedPace = helpers.opencodeGoSubscriptionPace(constrainedSub, paceState, fixedNow, 'deepseek-v4.1-flash')
   check(Math.abs(constrainedPace.realRemaining.rolling - 5) < 1e-9 && Math.abs(constrainedPace.realRemaining.weekly - 2) < 1e-9 && constrainedPace.realRemaining.monthly === 1, '客户端 5 小时/周真实剩余被月总额度封顶')
   check(Math.abs(constrainedPace.used.weekly - 98) < 1e-9 && Math.abs(constrainedPace.used.monthly - 99) < 1e-9, '客户端流速行改用真实已用百分比')
-  const constrainedExpected = 0.7 * ((2 / 3) * 100 - 99) + 0.3 * ((4 / 7) * 100 - 98)
-  check(Math.abs(constrainedPace.score - constrainedExpected) < 1e-9 && constrainedPace.score < -19, '月额度接近耗尽时周原始高剩余不再抬高综合分')
+  const constrainedExpected = 0.7 * ((2 / 3) * 100 - 99 + 10 * Math.log(0.01)) + 0.3 * ((4 / 7) * 100 - 98 + 10 * Math.log(0.02))
+  check(Math.abs(constrainedPace.score - constrainedExpected) < 1e-9 && constrainedPace.score < -50, '月额度接近耗尽时耗尽惩罚让综合分快速下降，周原始高剩余不再抬高综合分')
+  const exhaustedMonth = helpers.opencodeGoSubscriptionPace({ ...scoreSub, usage: { ...scoreSub.usage, monthly: { ...scoreSub.usage.monthly, remainingPercent: 0 } } }, paceState, fixedNow, 'deepseek-v4.1-flash')
+  check(exhaustedMonth.exhausted === true && exhaustedMonth.penalty.monthly === -Infinity && exhaustedMonth.adjusted.monthly === -Infinity && exhaustedMonth.score === -Infinity, '月额度完全耗尽时综合分为负无穷')
+  check(helpers.formatOpencodeGoComposite(exhaustedMonth.score) === '-∞' && helpers.formatOpencodeGoComposite(1.234) === '+1.23' && helpers.formatOpencodeGoComposite(-2.346) === '-2.35', '综合分负无穷显示为 -∞，有限数保留两位符号格式')
+  const exhaustedWeek = helpers.opencodeGoSubscriptionPace({ ...scoreSub, usage: { ...scoreSub.usage, weekly: { ...scoreSub.usage.weekly, remainingPercent: 0 } } }, paceState, fixedNow, 'deepseek-v4.1-flash')
+  check(exhaustedWeek.exhausted === true && exhaustedWeek.penalty.weekly === -Infinity && exhaustedWeek.score === -Infinity, '周额度完全耗尽时综合分同样为负无穷')
+  const exhaustionCurve = [90, 80, 20, 10, 5, 1, 0].map((remaining) => helpers.opencodeGoSubscriptionPace({ ...scoreSub, usage: { ...scoreSub.usage, monthly: { ...scoreSub.usage.monthly, remainingPercent: remaining }, weekly: { ...scoreSub.usage.weekly, remainingPercent: remaining } } }, paceState, fixedNow).score)
+  check(exhaustionCurve.every((value, index) => index === 0 || value < exhaustionCurve[index - 1]) && exhaustionCurve[exhaustionCurve.length - 1] === -Infinity, '余量下降时综合分单调下降，趋近耗尽时加速下降，耗尽为负无穷')
   const scaledPace = helpers.opencodeGoSubscriptionPace({ ...scoreSub, usage: { ...scoreSub.usage, rolling: { ...scoreSub.usage.rolling, remainingPercent: 60 }, weekly: { ...scoreSub.usage.weekly, remainingPercent: 60 }, monthly: { ...scoreSub.usage.monthly, remainingPercent: 40 } } }, paceState, fixedNow)
   check(Math.abs(scaledPace.realRemaining.weekly - 60) < 1e-9 && scaledPace.realRemaining.monthly === 40, '客户端按额度占比折算，不把周百分比与月百分比直接取最小')
   const weightedPaceState = { ...paceState, subscriptions: [{ ...scoreSub, weight: 2 }, { ...state.subscriptions[1], weight: 1 }] }
@@ -431,6 +439,74 @@ try {
   check(badgeText.includes('v' + packageVersion) && badgeText.includes('update.check'), '插件管理接口缺失时版本行从 Host 本地包版本显示 v' + packageVersion)
   check(!badgeText.includes('update.unknown'), '有本地包版本时不显示版本未知')
 
+  const updateStates = []
+  let updateStateIndex = 0
+  const updateCalls = []
+  const commitFetches = []
+  const pinnedSha = 'a3554f20f1fbc009b7daf60ca477a4e1521bb312'
+  let updateResult = { ok: true, value: { from: '0.19.11', to: '0.19.12', step: 'install', result: { changed: true, application: 'applied' } } }
+  const badgeUpdateTarget = {
+    ...badgeTarget,
+    unwrapRemoteResult: (answer) => {
+      if (answer === null || typeof answer !== 'object' || !('ok' in answer)) return answer
+      if (answer.ok === true) return answer.value
+      throw new Error(answer.error?.message || 'remote failed')
+    },
+    React: {
+      useState: (initial) => {
+        const index = updateStateIndex++
+        if (!(index in updateStates)) updateStates[index] = typeof initial === 'function' ? initial() : initial
+        return [updateStates[index], (next) => { updateStates[index] = typeof next === 'function' ? next(updateStates[index]) : next }]
+      },
+      useEffect: () => {},
+    },
+    useMachineInfo: () => ({ hostname: 'test-host', pluginVersion: '0.19.11' }),
+    pluginManagerApi: {
+      installBundle: async (...args) => { updateCalls.push(['install', ...args]); return { ok: true, value: {} } },
+      updateBundle: async (...args) => { updateCalls.push(['update', ...args]); return updateResult },
+    },
+    parseSemver: (value) => {
+      const match = /^v?(\d+)\.(\d+)\.(\d+)$/.exec(typeof value === 'string' ? value.trim() : '')
+      return match === null ? null : [Number(match[1]), Number(match[2]), Number(match[3])]
+    },
+    compareSemver: (left, right) => {
+      if (left === null) return -1
+      if (right === null) return 1
+      for (let index = 0; index < 3; index += 1) if (left[index] !== right[index]) return left[index] < right[index] ? -1 : 1
+      return 0
+    },
+    fetch: async (url) => {
+      commitFetches.push(String(url))
+      return { ok: true, status: 200, json: async () => ({ sha: pinnedSha }) }
+    },
+  }
+  const VersionBadgeWithApi = evaluate(badgeSource, scopeWith(badgeUpdateTarget), 'VersionBadge')
+  const renderBadge = () => {
+    updateStateIndex = 0
+    return VersionBadgeWithApi({ config: { update: { latest: 'v0.19.12', release: '' } }, save: () => {} })
+  }
+  const firstBadgeTree = renderBadge()
+  const updateButton = collectNodes(firstBadgeTree, (node) => node?.type === 'button').find((node) => collectText(node).join(' ').includes('update.applyTag'))
+  check(updateButton !== undefined && collectText(updateButton).join(' ').includes('v0.19.12'), '已保存的新 tag 直接给出更新按钮')
+  updateButton?.props?.onClick()
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  const updateCall = updateCalls.find((call) => call[0] === 'update')
+  check(updateCall !== undefined && updateCall[1] === 'dsh-nevstop-lab-flavor' && updateCall[2] === '0.19.12' && updateCall[3]?.spec === 'git+https://github.com/NEVSTOP-LAB/dsh-nevstop-lab-flavor.git#' + pinnedSha, '更新按钮经 updateBundle 传入精确版本与完整 commit 固定的 git spec')
+  check(commitFetches.length === 1 && commitFetches[0].includes('/commits/v0.19.12') && updateCalls.every((call) => call[0] !== 'install'), '更新前解析 tag 对应 commit，不调用首次安装的 installBundle')
+  const installedBadgeText = collectText(renderBadge()).join(' ')
+  check(installedBadgeText.includes('update.installed') && installedBadgeText.includes('v0.19.12'), 'updateBundle 成功后显示已安装版本')
+  updateStates.length = 0
+  updateStateIndex = 0
+  updateCalls.length = 0
+  commitFetches.length = 0
+  updateResult = { ok: true, value: { from: '0.19.11', to: '0.19.12', step: 'check', result: { changed: false, application: 'failed', stage: 'install', target: 'dsh-nevstop-lab-flavor', error: { code: 'invalid-spec', diagnostic: 'dsh-nevstop-lab-flavor is installed neither from a registry under its own name nor from a Git commit' } } } }
+  const retryTree = renderBadge()
+  const retryButton = collectNodes(retryTree, (node) => node?.type === 'button').find((node) => collectText(node).join(' ').includes('update.applyTag'))
+  retryButton?.props?.onClick()
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  const repinTitle = collectNodes(renderBadge(), (node) => typeof node?.props?.title === 'string').map((node) => node.props.title).join('\n')
+  check(repinTitle.includes('update.repin') && repinTitle.includes('#' + pinnedSha) && source.includes("'update.repin': '当前安装不是完整 commit 固定的 git 来源，宿主拒绝升级。请在终端执行一次：dsh plugin --profile <profile> add {spec}'"), '标签固定的旧安装被宿主拒绝时给出重新固定到完整 commit 的命令')
+
   // ---------- independent OpenCode Go key picker ----------
   const pickerStates = []
   const pickerRefs = []
@@ -461,6 +537,7 @@ try {
     opencodeGoLoad: async (force, model) => { pickerTarget.initialLoadArgs = [...(pickerTarget.initialLoadArgs || []), { force, model }]; return { ...state, subscriptions } },
     selectSessionModel: async (request) => { pickerTarget.selectCalls.push(request); return { ok: true } },
     opencodeGoSubscriptionPace: helpers.opencodeGoSubscriptionPace,
+    formatOpencodeGoComposite: helpers.formatOpencodeGoComposite,
     opencodeGoPolicyOf: helpers.opencodeGoPolicyOf,
     OpencodeGoUsageRing: OpencodeGoUsageRing,
     require: (name) => (name === 'react-dom' ? { createPortal: (node) => node } : {}),
