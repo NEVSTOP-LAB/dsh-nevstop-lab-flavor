@@ -41,7 +41,7 @@ profile: <名称> · CPU: 12% · 内存: 63%
 
 `warn` 取 1–99，`danger` 取 2–100；`warn` 必须小于 `danger`，非法或越界值由 Host 与 Client 两侧归一化，必要时把 `warn` 压到 `danger - 1`。三个指标互不影响。
 
-## 设置页
+## 插件配置页
 
 「本机标识」卡片的齿轮展开后可以：
 
@@ -51,7 +51,7 @@ profile: <名称> · CPU: 12% · 内存: 63%
 - 分别设置 CPU、内存、磁盘的黄色与红色阈值；
 - 查看与左下角同一份 `machineView` 渲染的实时预览，以及检测到的主机名、IP、profile、登录用户、平台与 DSH 版本。
 
-改动即时保存到插件配置并刷新预览；Host 侧配置归一化后落盘。配置路由与存储位置见 [设置页](../settings.md)。
+改动即时保存到插件配置并刷新预览；Host 侧配置归一化后落盘。配置路由与存储位置见 [插件配置页](../settings.md)。
 
 ## Host 采样
 
@@ -73,7 +73,7 @@ node scripts/machine/verify.mjs
 node scripts/machine/client-smoke.mjs
 ```
 
-Host 校验覆盖配置归一化、旧配置兼容、IP 候选排序、Linux/Windows 内存与磁盘回退、采样缓存和 `machineInfo` 返回形状；Client 校验覆盖显示项顺序、单行/多行、阈值边界、DOM 渲染、设置页控件与预览联动。
+Host 校验覆盖配置归一化、旧配置兼容、IP 候选排序、Linux/Windows 内存与磁盘回退、采样缓存和 `machineInfo` 返回形状；Client 校验覆盖显示项顺序、单行/多行、阈值边界、DOM 渲染、插件配置页控件与预览联动。
 
 > [!NOTE]
 > 走公网隧道访问时，开启的主机名、IP 等机器信息会显示给能打开这个页面的人。主标识建议只填别名，IP、登录用户与磁盘等详情按需开启。

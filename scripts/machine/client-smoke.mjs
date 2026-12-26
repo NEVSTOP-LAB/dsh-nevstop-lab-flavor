@@ -389,7 +389,7 @@ try {
     saved: null,
   }
   const settingsScope = scopeWith(settingsScopeTarget)
-  const settingsBlock = sliceBetween('    /** 设置页里的实时预览', '    function DefaultModelPicker')
+  const settingsBlock = sliceBetween('    /** 插件配置页里的实时预览', '    function DefaultModelPicker')
   const settings = evaluate(settingsBlock, settingsScope, '{ MachineSettings, MachinePreview, MachineItemToggle, MachineThresholdRow }')
   const tree = settings.MachineSettings({ config: customConfig })
   check(tree.type === 'div', '设置卡片渲染根节点')
