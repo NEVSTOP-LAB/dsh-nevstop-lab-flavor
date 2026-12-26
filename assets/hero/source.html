@@ -227,66 +227,62 @@
   .dash-table > div { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; border-top: 1px solid rgba(255, 255, 255, .045); }
   .dash-table > div:first-child { border-top: 0; color: #c3c8cf; }
 
-  /* ---------- settings dialog ---------- */
+  /* ---------- plugin detail page mock ---------- */
   .settings-cluster { position: absolute; inset: 0; z-index: 30; pointer-events: none; transform: translate(65px, 88px) scale(.9); transform-origin: 0 0; }
-  .settings {
-    position: absolute; left: 450px; top: 236px; width: 780px; height: 640px; z-index: 30;
+  .pv-page {
+    position: absolute; left: 450px; top: 236px; width: 780px; height: 660px; z-index: 30; box-sizing: border-box;
+    padding: 0 20px 12px; display: flex; flex-direction: column;
     background: #1c1c20; border: 1px solid rgba(255, 255, 255, .13); border-radius: 16px; overflow: hidden;
     box-shadow: 0 44px 100px rgba(0, 0, 0, .62), inset 0 0 0 1px rgba(255, 255, 255, .03);
   }
-  .settings-head {
-    height: 46px; display: flex; align-items: center; justify-content: space-between; padding: 0 12px 0 18px;
-    border-bottom: 1px solid rgba(255, 255, 255, .07);
-  }
-  .settings-title { font-size: 15px; font-weight: 600; color: #e8eaee; letter-spacing: .04em; }
-  .close-btn { width: 28px; height: 28px; border-radius: 7px; display: flex; align-items: center; justify-content: center; color: #8b9099; }
-  .close-btn .ui { width: 14px; height: 14px; }
-  .settings-body { display: flex; height: calc(100% - 46px); }
-  .settings-nav {
-    width: 168px; flex: none; padding: 10px 8px; border-right: 1px solid rgba(255, 255, 255, .06);
-    background: #19191c; display: flex; flex-direction: column; gap: 2px;
-  }
-  .nav-item { height: 32px; display: flex; align-items: center; gap: 9px; padding: 0 10px; border-radius: 8px; font-size: 12.5px; color: #a6abb3; }
-  .nav-item .ui { width: 15px; height: 15px; color: #8e949d; }
-  .nav-item img { width: 16px; height: 16px; }
-  .nav-item.active { background: rgba(86, 134, 254, .14); color: #dbe4ff; box-shadow: inset 0 0 0 1px rgba(86, 134, 254, .26); }
-  .nav-item.active .ui { color: #8fb0ff; }
-  .settings-content { flex: 1; min-width: 0; padding: 15px 20px 13px; display: flex; flex-direction: column; }
-  .section-head { padding-bottom: 11px; border-bottom: 1px solid rgba(255, 255, 255, .06); }
-  .section-title-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-  .version-chip { display: inline-flex; align-items: center; gap: 6px; padding: 1px 8px; border: 1px solid rgba(255,255,255,.14); border-radius: 6px; font-size: 10.5px; line-height: 16px; color: #9399a2; white-space: nowrap; }
-  .section-title { display: flex; align-items: center; gap: 10px; font-size: 19px; font-weight: 600; color: #f0f2f5; letter-spacing: .03em; }
-  .section-title img { width: 24px; height: 24px; }
-  .section-intro { margin-top: 5px; font-size: 12px; line-height: 18px; color: #9aa0a8; }
-  .cards { display: flex; flex-direction: column; gap: 6px; padding: 11px 0 10px; flex: 1; }
+  .pv-crumb { flex: none; height: 38px; display: flex; align-items: center; gap: 6px; font-size: 12px; color: #9aa0a8; }
+  .pv-crumb .back { width: 16px; height: 16px; color: #8b9099; display: flex; align-items: center; justify-content: center; }
+  .pv-crumb .back .ui { width: 13px; height: 13px; transform: rotate(180deg); }
+  .pv-head { flex: none; display: flex; align-items: flex-start; gap: 12px; }
+  .pv-icon { width: 44px; height: 44px; flex: none; border-radius: 12px; background: rgba(86, 134, 254, .12); border: 1px solid rgba(255, 255, 255, .08); display: flex; align-items: center; justify-content: center; }
+  .pv-icon img { width: 24px; height: 24px; }
+  .pv-head-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+  .pv-title-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .pv-name { font-size: 18px; line-height: 24px; font-weight: 600; color: #f0f2f5; letter-spacing: .01em; white-space: nowrap; }
+  .pv-version { flex: none; padding: 1px 7px; border: 1px solid rgba(255, 255, 255, .14); border-radius: 6px; font-size: 10.5px; line-height: 16px; color: #a6abb3; }
+  .pv-head-actions { margin-left: auto; display: flex; align-items: center; gap: 10px; flex: none; }
+  .pv-uninstall { padding: 3px 9px; border: 1px solid rgba(240, 138, 138, .46); border-radius: 7px; font-size: 11px; line-height: 16px; color: #f08a8a; }
+  .pv-desc { margin-top: 2px; font-size: 12px; line-height: 18px; color: #a6abb3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pv-config { flex: none; margin-top: 14px; display: flex; flex-direction: column; }
+  .pv-config-head { display: flex; align-items: center; gap: 10px; padding-bottom: 5px; }
+  .pv-config-title { font-size: 14px; font-weight: 500; line-height: 20px; color: #eef0f3; }
+  .pv-update { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 11px; line-height: 16px; color: #9aa0a8; }
+  .pv-check { padding: 1px 7px; border: 1px solid rgba(255, 255, 255, .14); border-radius: 6px; font-size: 10.5px; color: #b9bec6; }
+  .pv-intro { margin: 0 0 8px; font-size: 11.5px; line-height: 17px; color: #9aa0a8; }
+  .cards { display: flex; flex-direction: column; gap: 6px; padding: 2px 0 8px; flex: none; }
   .card {
-    height: 46px; flex: none; display: flex; align-items: center; gap: 12px; padding: 0 12px;
+    height: 41px; flex: none; display: flex; align-items: center; gap: 12px; padding: 0 12px;
     background: #232326; border: 1px solid rgba(255, 255, 255, .07); border-radius: 10px;
   }
-  .card-ico { width: 32px; height: 32px; flex: none; border-radius: 8px; background: rgba(86, 134, 254, .12); display: flex; align-items: center; justify-content: center; }
-  .card-ico img { width: 19px; height: 19px; }
-  .card-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-  .card-title { font-size: 13.5px; font-weight: 500; color: #e9ebef; }
+  .card-ico { width: 28px; height: 28px; flex: none; border-radius: 7px; background: rgba(86, 134, 254, .12); display: flex; align-items: center; justify-content: center; }
+  .card-ico img { width: 17px; height: 17px; }
+  .card-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+  .card-title { font-size: 13px; line-height: 17px; font-weight: 500; color: #e9ebef; }
   .dash-pill {
     display: inline-flex; align-items: center; gap: 3px; margin-left: 7px; padding: 1px 7px;
     border-radius: 999px; background: rgba(86, 134, 254, .12); border: 1px solid rgba(86, 134, 254, .26);
     color: #9db9ff; font-size: 10px; line-height: 15px; font-weight: 500; vertical-align: 1px;
   }
   .dash-pill .ui { width: 10px; height: 10px; }
-  .card-desc { font-size: 11.5px; line-height: 16px; color: #9399a2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .card-desc { font-size: 11px; line-height: 15px; color: #9399a2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .toggle { width: 36px; height: 21px; flex: none; border-radius: 999px; background: #5686fe; position: relative; }
   .toggle.off { background: #3d4148; }
   .toggle::after { content: ""; position: absolute; top: 2.5px; right: 2.5px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, .35); }
   .toggle.off::after { right: auto; left: 2.5px; background: #b9bec6; }
   .card-actions { display: flex; align-items: center; gap: 7px; flex: none; }
   .gear {
-    width: 26px; height: 26px; border-radius: 7px; display: flex; align-items: center; justify-content: center;
+    width: 24px; height: 24px; border-radius: 7px; display: flex; align-items: center; justify-content: center;
     border: 1px solid rgba(255, 255, 255, .13); color: #8b9099;
   }
-  .gear .ui { width: 14px; height: 14px; }
+  .gear .ui { width: 13px; height: 13px; }
   .card.hl { border-color: rgba(86, 134, 254, .55); box-shadow: 0 0 0 3px rgba(86, 134, 254, .1), 0 12px 30px rgba(86, 134, 254, .07); }
-  .section-foot { display: flex; align-items: center; justify-content: space-between; font-size: 11.5px; color: #8b9099; }
-  .reset-btn { font-size: 11.5px; color: #b9bec6; border: 1px solid rgba(255, 255, 255, .14); border-radius: 7px; padding: 4px 10px; }
+  .section-foot { display: flex; align-items: center; justify-content: space-between; font-size: 11px; line-height: 16px; color: #8b9099; }
+  .reset-btn { font-size: 11px; color: #b9bec6; border: 1px solid rgba(255, 255, 255, .14); border-radius: 7px; padding: 3px 10px; }
 
   /* ---------- spotlight annotations ---------- */
   .links { position: absolute; inset: 0; z-index: 40; pointer-events: none; }
@@ -364,7 +360,7 @@
   </div>
   <div class="headline">
     <h1>给 DSH 加上 NEVSTOP-LAB 的手感</h1>
-    <p>9 项定制，每项一个开关；图上用图标和编号标出改动位置。入口：<span class="accent">设置 → NEVSTOP-LAB</span></p>
+    <p>9 项定制，每项一个开关；图上用图标和编号标出改动位置。入口：<span class="accent">插件 → dsh-nevstop-lab-flavor → 配置</span></p>
   </div>
   <div class="head-pills">
     <span class="pill hot">9 项独立开关</span>
@@ -570,30 +566,25 @@
 </div>
 
 <div class="settings-cluster">
-<div class="settings">
-  <div class="settings-head">
-    <span class="settings-title">设置</span>
-    <span class="close-btn"><svg class="ui"><use href="#i-close"/></svg></span>
-  </div>
-  <div class="settings-body">
-    <nav class="settings-nav">
-      <div class="nav-item"><svg class="ui"><use href="#i-gear"/></svg>通用</div>
-      <div class="nav-item"><svg class="ui"><use href="#i-cube"/></svg>模型与供应商</div>
-      <div class="nav-item"><svg class="ui"><use href="#i-wrench"/></svg>工具</div>
-      <div class="nav-item"><svg class="ui"><use href="#i-keyboard"/></svg>快捷键</div>
-      <div class="nav-item active"><img src="../icons/flavor.svg" alt="">NEVSTOP-LAB</div>
-      <div class="nav-item"><svg class="ui"><use href="#i-info"/></svg>关于</div>
-    </nav>
-
-    <div class="settings-content">
-      <div class="section-head">
-        <div class="section-title-row">
-          <div class="section-title"><img src="../icons/flavor.svg" alt="">NEVSTOP-LAB</div>
-          <div class="version-chip">v0.14.2 · 检查更新</div>
-        </div>
-        <div class="section-intro">NEVSTOP-LAB 对 DSH 的本地化微调。每项可单独开关，齿轮展开该项配置，关闭即恢复 DSH 原生行为。</div>
+<div class="pv-page">
+  <div class="pv-crumb"><span class="back"><svg class="ui"><use href="#i-chevron-right"/></svg></span><span>插件</span></div>
+  <div class="pv-head">
+    <span class="pv-icon"><img src="../icons/flavor.svg" alt=""></span>
+    <div class="pv-head-main">
+      <div class="pv-title-row">
+        <span class="pv-name">dsh-nevstop-lab-flavor</span>
+        <span class="pv-version">v0.20.0</span>
+        <span class="pv-head-actions"><span class="pv-uninstall">卸载</span><span class="toggle"></span></span>
       </div>
-
+      <div class="pv-desc">让 DSH 更贴合 NEVSTOP-LAB 使用习惯的本地化定制插件，各项定制按需开启。</div>
+    </div>
+  </div>
+  <div class="pv-config">
+    <div class="pv-config-head">
+      <span class="pv-config-title">配置</span>
+      <span class="pv-update">v0.20.0<span class="pv-check">检查更新</span></span>
+    </div>
+    <p class="pv-intro">NEVSTOP-LAB 对 DSH 的本地化微调。每项可单独开关，齿轮展开该项配置，关闭即恢复 DSH 原生行为。</p>
       <div class="cards">
         <div class="card">
           <span class="card-ico"><img src="../icons/provider.svg" alt=""></span>
@@ -669,10 +660,9 @@
         </div>
       </div>
 
-      <div class="section-foot">
-        <span>修改即时生效 · 跟随亮/暗主题</span>
-        <span class="reset-btn">恢复默认</span>
-      </div>
+    <div class="section-foot">
+      <span>改动即时生效并持久化到插件配置文件。</span>
+      <span class="reset-btn">恢复默认</span>
     </div>
   </div>
 </div>
@@ -683,22 +673,22 @@
     <path d="M1457 822 L1457 862"/>
     <path d="M356 266 L298 242"/>
     <path d="M356 420 L300 420"/>
-    <path d="M1242 624 L1212 624"/>
+    <path d="M1242 596 L1212 596"/>
     <path d="M406 740 L446 740"/>
     <path d="M1261 826 L1261 862"/>
     <path d="M356 790 L302 866"/>
-    <path d="M1265 740 L1212 805"/>
+    <path d="M1265 740 L1212 780"/>
   </g>
   <g fill="none" stroke="rgba(86,134,254,.9)" stroke-width="1.5">
     <circle cx="1342" cy="864" r="3.2"/>
     <circle cx="1457" cy="864" r="3.2"/>
     <circle cx="296" cy="241" r="3.2"/>
     <circle cx="298" cy="420" r="3.2"/>
-    <circle cx="1210" cy="624" r="3.2"/>
+    <circle cx="1210" cy="596" r="3.2"/>
     <circle cx="448" cy="740" r="3.2"/>
     <circle cx="1261" cy="864" r="3.2"/>
     <circle cx="300" cy="866" r="3.2"/>
-    <circle cx="1210" cy="806" r="3.2"/>
+    <circle cx="1210" cy="782" r="3.2"/>
   </g>
 </svg>
 
@@ -706,7 +696,7 @@
 <div class="pin" style="left:1437px;top:802px"><img src="../icons/keys.svg" alt=""><span class="n">2</span></div>
 <div class="pin" style="left:336px;top:246px"><img src="../icons/sidebar.svg" alt=""><span class="n">3</span></div>
 <div class="pin" style="left:336px;top:400px"><img src="../icons/sessions.svg" alt=""><span class="n">4</span></div>
-<div class="pin" style="left:1242px;top:604px"><img src="../icons/model.svg" alt=""><span class="n">5</span></div>
+<div class="pin" style="left:1242px;top:576px"><img src="../icons/model.svg" alt=""><span class="n">5</span></div>
 <div class="pin" style="left:1241px;top:786px"><img src="../icons/balance.svg" alt=""><span class="n">6</span></div>
 <div class="pin" style="left:336px;top:770px"><img src="../icons/machine.svg" alt=""><span class="n">7</span></div>
 <div class="pin" style="left:366px;top:720px"><img src="../icons/queue.svg" alt=""><span class="n">8</span></div>

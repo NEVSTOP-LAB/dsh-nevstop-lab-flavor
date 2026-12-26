@@ -22,8 +22,8 @@ README 顶部的 `assets/hero.png` 是一张模拟 DSH 界面的说明图，用�
 |---|---|---|
 | 背景层 | 整幅底色、渐变、网格或光晕 | 换主题色、品牌色 |
 | DSH 窗口层 | 模拟的 DSH 主窗口：标题栏、左侧栏、活跃会话区、输入区与发送按钮 | 侧栏结构、输入区控件、发送按钮外观或文案变化 |
-| 设置弹层 | 叠在窗口上的 NEVSTOP-LAB 设置页：功能卡片、齿轮按钮、开关与提示语 | 卡片增删、齿轮展开行为、开关默认值、配置项或提示文案变化 |
-| spotlight 层 | 高亮框、连接线与图标编号，指向窗口或设置页里的具体控件 | 被标注的控件位置或名称变化 |
+| 插件详情页层 | 叠在窗口上的插件详情页：插件标题区与 NEVSTOP-LAB 配置区（功能卡片、齿轮按钮、开关与提示语） | 卡片增删、齿轮展开行为、开关默认值、配置项或提示文案变化 |
+| spotlight 层 | 高亮框、连接线与图标编号，指向窗口或插件配置页里的具体控件 | 被标注的控件位置或名称变化 |
 | 图例层 | 底部图例，解释标注与功能名 | 新增/删除标注、功能改名 |
 
 标注、图例与 README 功能表是同一套说法：改一处就要顺带核对另外两处。
@@ -37,7 +37,7 @@ README 顶部的 `assets/hero.png` 是一张模拟 DSH 界面的说明图，用�
 | `scripts/hero/render.mjs`、`scripts/hero/browser.mjs` | 渲染脚本与浏览器探测，零依赖 Node ESM |
 | `README.md` | 顶部引用 `assets/hero.png` |
 | `assets/icons/` | 图标源文件 |
-| `lib/client.js` | 界面里内联的图标 path 与设置页文案 |
+| `lib/client.js` | 界面里内联的图标 path 与插件配置页文案 |
 | `docs/hero.md` | 本文件：分层、判定与同步规则 |
 | `.github/workflows/hero-reminder.yml` | 改了界面或说明却没更新头图时给 PR 一条 warning |
 | `.github/pull_request_template.md` | PR 里的头图自检复选框 |
@@ -65,7 +65,7 @@ $env:HERO_BROWSER = '<浏览器可执行文件路径>'
 npm run hero
 ```
 
-生成后目视检查 `assets/hero.png`：没有空白或错位、没有残留调试文字、标注指向的控件确实在图上、与设置页当前文案一致。
+生成后目视检查 `assets/hero.png`：没有空白或错位、没有残留调试文字、标注指向的控件确实在图上、与插件配置页当前文案一致。
 
 ## 更新判定
 
@@ -73,7 +73,7 @@ npm run hero
 |---|---|
 | 新增、删除功能，或功能改名 | 必须更新 |
 | 任何功能的默认开关值变化 | 必须更新 |
-| 设置页卡片的结构或文案变化（图标、标题、说明、齿轮、总开关、提示语） | 必须更新 |
+| 插件详情页标题区或配置页卡片的结构、文案或入口变化（图标、名称、说明、齿轮、总开关、提示语） | 必须更新 |
 | 侧栏、输入区、发送按钮等界面外观或文案变化 | 必须更新 |
 | 图标变化 | 必须更新，且三处同步 |
 | README 功能表或一句话说明变化 | 必须更新，且图例与标注同步 |
@@ -88,10 +88,10 @@ npm run hero
 ## 新增一个功能时要改哪几处
 
 1. `lib/index.js`：`DEFAULTS` 里加功能默认值，`normalizeConfig` 里加校验回落；
-2. `lib/client.js`：`DEFAULTS.features`、设置页卡片与开关、`DICT` 的中英文案、需要的界面逻辑；
+2. `lib/client.js`：`DEFAULTS.features`、插件配置页卡片与开关、`DICT` 的中英文案、需要的界面逻辑；
 3. `assets/icons/`：新增图标并接入 `FEATURE_ICONS`；
 4. `README.md`：功能一览表加一行并链接到 `docs/features/<名称>.md`，功能细节写在该文件；
-5. `assets/hero/source.html`：DSH 窗口层、设置弹层卡片、spotlight 标注与图例；
+5. `assets/hero/source.html`：DSH 窗口层、插件详情页层卡片、spotlight 标注与图例；
 6. 运行 `npm run hero`，目视检查 `assets/hero.png`；
 7. PR 里勾选「已评估 README 头图（`assets/hero.png`）是否需要更新」。
 

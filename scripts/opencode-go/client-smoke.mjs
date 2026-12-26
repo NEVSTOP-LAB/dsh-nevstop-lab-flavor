@@ -265,7 +265,7 @@ try {
   }
   componentTarget.OpencodeGoUsageRing = undefined
   const componentScope = scopeWith(componentTarget)
-  const componentSource = sliceBetween('    function opencodeGoRingColor(percent) {', '    function SettingsSection() {')
+  const componentSource = sliceBetween('    function opencodeGoRingColor(percent) {', '    function PluginConfigSection() {')
   const { OpencodeGoUsageRing, OpencodeGoRefresh } = evaluate(componentSource, componentScope, '{ OpencodeGoUsageRing, OpencodeGoRefresh }')
   componentTarget.OpencodeGoUsageRing = OpencodeGoUsageRing
   const ringBase = Date.now()
@@ -305,28 +305,33 @@ try {
   const walk = (node) => {
     if (node === null || node === undefined || typeof node !== 'object') return
     if (Array.isArray(node)) { node.forEach(walk); return }
-    if (node.type === 'div' && node.props?.className === 'nlf-settings-row' && childrenOf(node).some((child) => child?.type === 'input' && child.props?.type === 'password')) rows.push(node)
+    if (node.type === 'div' && node.props?.className === 'nlf-ogk-row') rows.push(node)
     childrenOf(node).forEach(walk)
   }
   walk(settingsTree)
-  check(rows.length === 2, '设置页为每个已保存 Key 渲染一行')
+  check(rows.length === 2, '插件配置页为每个已保存 Key 渲染一行 Key 卡片')
   for (const [index, row] of rows.entries()) {
     const rowChildren = childrenOf(row)
-    check(rowChildren[0]?.type === OpencodeGoUsageRing, '第 ' + (index + 1) + ' 行最前是该 Key 的余额圆环')
-    check(rowChildren[1]?.type === 'input' && rowChildren[1].props.type === 'text' && rowChildren[1].props.value === subscriptions[index].label, '圆环后是预填默认名的可编辑 Key 名称输入框')
-    check(rowChildren[2]?.type === 'input' && rowChildren[2].props.type === 'password', '名称输入框后是密钥输入框')
-    check(rowChildren[2].props.placeholder.includes(subscriptions[index].masked) || rowChildren[2].props.placeholder.includes('opencodeGo.keyPlaceholder'), '密钥输入框占位显示脱敏 Key 或填写提示')
-    check(rowChildren[3]?.type === 'label' && rowChildren[3].props?.className === 'nlf-ogk-tier' && childrenOf(rowChildren[3])[1]?.type === 'select', '密钥输入框后是套餐档位下拉')
-    const tierSelect = childrenOf(rowChildren[3])[1]
+    check(rowChildren.length === 2 && rowChildren[0]?.props?.className === 'nlf-ogk-main' && rowChildren[1]?.props?.className === 'nlf-ogk-actions', '第 ' + (index + 1) + ' 行拆成主信息行与操作行两张固定层，不把全部控件挤进一条会自动换行的行')
+    const mainChildren = childrenOf(rowChildren[0])
+    const actionChildren = childrenOf(rowChildren[1])
+    check(mainChildren[0]?.type === OpencodeGoUsageRing, '第 ' + (index + 1) + ' 行主信息最前是该 Key 的余额圆环')
+    check(mainChildren[1]?.type === 'input' && mainChildren[1].props.type === 'text' && mainChildren[1].props.value === subscriptions[index].label, '圆环后是预填默认名的可编辑 Key 名称输入框')
+    check(mainChildren[2]?.type === 'input' && mainChildren[2].props.type === 'password', '名称输入框后是密钥输入框')
+    check(mainChildren[2].props.placeholder.includes(subscriptions[index].masked) || mainChildren[2].props.placeholder.includes('opencodeGo.keyPlaceholder'), '密钥输入框占位显示脱敏 Key 或填写提示')
+    check(actionChildren[0]?.type === 'label' && actionChildren[0].props?.className === 'nlf-ogk-tier' && childrenOf(actionChildren[0])[1]?.type === 'select', '操作行最前是套餐档位下拉')
+    const tierSelect = childrenOf(actionChildren[0])[1]
     check(tierSelect.props.value === subscriptions[index].tier && childrenOf(tierSelect).length === 3 && childrenOf(tierSelect).some((option) => option.props.value === 'go-plus'), '档位下拉显示 Go / Go Plus / Go Teams 并回显当前档位')
-    check(rowChildren[4]?.type === 'label' && rowChildren[4].props?.className === 'nlf-ogk-weight' && childrenOf(rowChildren[4])[1]?.type === 'input' && childrenOf(rowChildren[4])[1].props.type === 'number', '档位后是权重系数输入框')
-    check(childrenOf(rowChildren[4])[1]?.props.value === String(index === 0 ? 1 : 0.5), '权重系数输入框显示该 Key 的系数，默认 1')
-    check(rowChildren.some((child) => child?.type === 'button' && child.props.children === 'opencodeGo.saveKey'), '每行有保存按钮')
+    check(actionChildren[1]?.type === 'label' && actionChildren[1].props?.className === 'nlf-ogk-weight' && childrenOf(actionChildren[1])[1]?.type === 'input' && childrenOf(actionChildren[1])[1].props.type === 'number', '档位后是权重系数输入框')
+    check(childrenOf(actionChildren[1])[1]?.props.value === String(index === 0 ? 1 : 0.5), '权重系数输入框显示该 Key 的系数，默认 1')
+    check(actionChildren.some((child) => child?.type === 'button' && child.props.children === 'opencodeGo.saveKey'), '每行有保存按钮')
   }
+  check(!componentSource.includes('flexWrap'), 'Key 行与策略行不再用 flexWrap 让控件自行挤压换行')
+  check(source.includes('.nlf-ogk-row{display:flex;flex-direction:column') && source.includes('.nlf-ogk-actions{display:flex;align-items:center;flex-wrap:wrap'), 'Key 行以内联样式表定义固定两段式布局')
   const settingsText = collectText(settingsTree).join(' ')
-  check(settingsText.includes('opencodeGo.keysTitle') && settingsText.includes('opencodeGo.addKey'), '设置页显示 Key 列表标题与添加按钮')
-  check(settingsText.includes('opencodeGo.selected'), '设置页显示当前推荐路由')
-  check(settingsText.includes('opencodeGo.policyTitle') && settingsText.includes('opencodeGo.thresholds') && settingsText.includes('opencodeGo.paceLabel') && settingsText.includes('opencodeGo.minRemainingLabel') && settingsText.includes('opencodeGo.savePolicy'), '设置页提供门槛、月/周占比、最低剩余金额与保存策略')
+  check(settingsText.includes('opencodeGo.keysTitle') && settingsText.includes('opencodeGo.addKey'), '插件配置页显示 Key 列表标题与添加按钮')
+  check(settingsText.includes('opencodeGo.selected'), '插件配置页显示当前推荐路由')
+  check(settingsText.includes('opencodeGo.policyTitle') && settingsText.includes('opencodeGo.thresholds') && settingsText.includes('opencodeGo.paceLabel') && settingsText.includes('opencodeGo.minRemainingLabel') && settingsText.includes('opencodeGo.savePolicy'), '插件配置页提供门槛、月/周占比、最低剩余金额与保存策略')
   const collectNodes = (node, predicate, out = []) => {
     if (node === null || node === undefined || typeof node !== 'object') return out
     if (Array.isArray(node)) { node.forEach((item) => collectNodes(item, predicate, out)); return out }
@@ -342,7 +347,7 @@ try {
   await new Promise((resolve) => setTimeout(resolve, 0))
   const policyCall = componentTarget.actionCalls[0]?.payload
   check(policyCall?.action === 'policy' && policyCall.rolling === 10 && policyCall.weekly === 10 && policyCall.paceMonthly === 70 && policyCall.paceWeekly === 30 && policyCall.minRemainingUsd === 1, '保存策略动作提交门槛、月/周占比与最低金额')
-  const buttonsIn = (row) => childrenOf(row).filter((child) => child?.type === 'button')
+  const buttonsIn = (row) => childrenOf(childrenOf(row)[1]).filter((child) => child?.type === 'button')
   check(buttonsIn(rows[0]).length === 1 && buttonsIn(rows[1]).length === 2, '默认 Key 行不可删除，额外 Key 行有删除按钮')
 
   // ---------- new-session refresh without key routing ----------
@@ -701,7 +706,7 @@ try {
   )
   const memoPickerScope = scopeWith(pickersTarget)
   const MemoModelPicker = evaluate(
-    sliceBetween('    function MemoModelPicker(props) {', '    /** 面板底部的内联设置抽屉'),
+    sliceBetween('    function MemoModelPicker(props) {', '    /** 面板内内联设置抽屉'),
     memoPickerScope,
     'MemoModelPicker',
   )
