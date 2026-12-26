@@ -3,13 +3,13 @@
 
 # dsh-nevstop-lab-flavor
 
-![dsh-nevstop-lab-flavor 头图：DSH 界面中央打开 NEVSTOP-LAB 设置页，九项改动以带图标的 spotlight 标出](assets/hero.png)
+![dsh-nevstop-lab-flavor 头图：DSH 插件页里的 NEVSTOP-LAB 配置，九项改动以带图标的 spotlight 标出](assets/hero.png)
 
 让 DSH 更贴合 NEVSTOP-LAB 使用习惯的本地化定制插件。功能逐项开关，关掉即恢复 DSH 原生行为。
 
 ## 功能一览
 
-九项默认全部开启，可在设置页逐项关闭。
+九项默认全部开启，可在插件配置页逐项关闭。
 
 | 功能 | 简述 |
 |---|---|
@@ -23,13 +23,13 @@
 | <img src="assets/icons/queue.svg" width="20" height="20" alt=""> **[排队消息默认展开](docs/features/queue-dock.md)** | 排队发送的消息面板默认展开，之后手动展开或收起。 |
 | <img src="assets/icons/memo.svg" width="20" height="20" alt=""> **[备忘录](docs/features/memo.md)** | 按轮次记录 Agent 的提醒与待办，只摘原文、可跳到聊天原句，可勾选完成；默认关闭，子代理不参与。 |
 
-设置入口：**设置 → NEVSTOP-LAB**。发送按钮的外观与快捷键提示跟随「编写器键位」开关，不单独占开关。
+配置入口：**插件 → dsh-nevstop-lab-flavor → 配置**。发送按钮的外观与快捷键提示跟随「编写器键位」开关，不单独占开关。
 
 界面文案跟随 DSH 的语言设置：提供简体中文与英文，其余语言自动回退英文。
 
-## 设置页
+## 插件配置页
 
-每个功能一张卡片，右侧是开关；点卡片上的齿轮展开该项配置，同一时间只展开一张。详见 [设置页](docs/settings.md)。
+配置整块放在插件详情页的描述与组件列表之间，DSH 设置页不再有 NEVSTOP-LAB 标签。每个功能一张卡片，右侧是开关；点卡片上的齿轮展开该项配置，同一时间只展开一张。详见 [插件配置页](docs/settings.md)。
 
 ## 安装
 
@@ -41,12 +41,12 @@ dsh plugin --profile desktop add github:NEVSTOP-LAB/dsh-nevstop-lab-flavor
 
 ## 配置
 
-设置保存在 `%USERPROFILE%\.dsh\plugin-data\dsh-nevstop-lab-flavor\config.json`，也可以在设置页里直接改。
+设置保存在 `%USERPROFILE%\.dsh\plugin-data\dsh-nevstop-lab-flavor\config.json`，也可以在插件配置页里直接改。
 
 ## 维护
 
 - `assets/hero.png` 是 README 顶图的渲染产物，源文件为 `assets/hero/source.html`：改完界面或功能文案后运行 `npm run hero` 重新生成，判定标准见 [docs/hero.md](docs/hero.md)。
-- `assets/icons/` 是功能图标的唯一源文件，README、头图与插件设置页共用；改动时三处同步。
+- `assets/icons/` 是功能图标的唯一源文件，README、头图与插件配置页共用；改动时三处同步。
 - 每个功能的细节写在 `docs/features/`，README 只保留一览表里的一句话。
 - PR 模板里有对应的评估项，CI 会在界面改动而头图未更新时给出提醒。
 

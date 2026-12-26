@@ -8,9 +8,9 @@
 - CPU 与内存各自按显示整数分三档着色，互不影响：`< 60%` 普通（继承次级文字色）、`60% ≤ x < 85%` 黄色、`≥ 85%` 红色；某一项变化只改变该项颜色；
 - 浏览器标签页标题带同一前缀，例如 `[办公室主机] 会话标题 — DeepSeek Harness`。
 
-名称为空时使用主机名。远程机器的主机名常常是 `DESKTOP-8F3K2` 这类认不出的字符串，在设置页填一个「本机显示名」更实用；名称改动后两处立即跟着变。
+名称为空时使用主机名。远程机器的主机名常常是 `DESKTOP-8F3K2` 这类认不出的字符串，在插件配置页填一个「本机显示名」更实用；名称改动后两处立即跟着变。
 
-主机名、登录用户、profile、平台与 DSH 版本在设置页「本机标识」卡片里查看；第一行版本优先取 Host 返回的 DSH 包 `version` 原值，Host 读不到时回退页面启动注入的 `window.__DSH_BOOT__.release.version`，都缺失时省略版本。Host 依次尝试 `DSH_INSTALL_DIR/package.json` 及其上级目录、Electron 的 `resources/app.asar/dsh/package.json` 与进程参数中的 asar 路径。这些信息由 Host 提供——浏览器里 `location.host` 是隧道地址或 `127.0.0.1`，判断不了机器；profile 名取自宿主的 `profileContext`。取得不到信息时只显示名称，不影响开关。
+主机名、登录用户、profile、平台与 DSH 版本在插件配置页「本机标识」卡片里查看；第一行版本优先取 Host 返回的 DSH 包 `version` 原值，Host 读不到时回退页面启动注入的 `window.__DSH_BOOT__.release.version`，都缺失时省略版本。Host 依次尝试 `DSH_INSTALL_DIR/package.json` 及其上级目录、Electron 的 `resources/app.asar/dsh/package.json` 与进程参数中的 asar 路径。这些信息由 Host 提供——浏览器里 `location.host` 是隧道地址或 `127.0.0.1`，判断不了机器；profile 名取自宿主的 `profileContext`。取得不到信息时只显示名称，不影响开关。
 
 同一页面重复加载本插件（重复安装、调试残留的多个实例）时，这一行始终只有一份：已存在的行被接管，其余实例不再各插一行。
 
