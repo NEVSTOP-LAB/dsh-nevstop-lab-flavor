@@ -248,15 +248,15 @@
   .pv-head-actions { margin-left: auto; display: flex; align-items: center; gap: 10px; flex: none; }
   .pv-uninstall { padding: 3px 9px; border: 1px solid rgba(240, 138, 138, .46); border-radius: 7px; font-size: 11px; line-height: 16px; color: #f08a8a; }
   .pv-desc { margin-top: 2px; font-size: 12px; line-height: 18px; color: #a6abb3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .pv-config { flex: none; margin-top: 14px; display: flex; flex-direction: column; }
+  .pv-config { flex: none; margin-top: 12px; display: flex; flex-direction: column; }
   .pv-config-head { display: flex; align-items: center; gap: 10px; padding-bottom: 5px; }
   .pv-config-title { font-size: 14px; font-weight: 500; line-height: 20px; color: #eef0f3; }
   .pv-update { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 11px; line-height: 16px; color: #9aa0a8; }
   .pv-check { padding: 1px 7px; border: 1px solid rgba(255, 255, 255, .14); border-radius: 6px; font-size: 10.5px; color: #b9bec6; }
-  .pv-intro { margin: 0 0 8px; font-size: 11.5px; line-height: 17px; color: #9aa0a8; }
-  .cards { display: flex; flex-direction: column; gap: 6px; padding: 2px 0 8px; flex: none; }
+  .pv-intro { margin: 0 0 6px; font-size: 11.5px; line-height: 17px; color: #9aa0a8; }
+  .cards { display: flex; flex-direction: column; gap: 5px; padding: 2px 0 8px; flex: none; }
   .card {
-    height: 41px; flex: none; display: flex; align-items: center; gap: 12px; padding: 0 12px;
+    height: 40px; flex: none; display: flex; align-items: center; gap: 12px; padding: 0 12px;
     background: #232326; border: 1px solid rgba(255, 255, 255, .07); border-radius: 10px;
   }
   .card-ico { width: 28px; height: 28px; flex: none; border-radius: 7px; background: rgba(86, 134, 254, .12); display: flex; align-items: center; justify-content: center; }
@@ -360,10 +360,10 @@
   </div>
   <div class="headline">
     <h1>给 DSH 加上 NEVSTOP-LAB 的手感</h1>
-    <p>9 项定制，每项一个开关；图上用图标和编号标出改动位置。入口：<span class="accent">插件 → dsh-nevstop-lab-flavor → 配置</span></p>
+    <p>10 项定制，每项一个开关；图上用图标和编号标出改动位置。入口：<span class="accent">插件 → dsh-nevstop-lab-flavor → 配置</span></p>
   </div>
   <div class="head-pills">
-    <span class="pill hot">9 项独立开关</span>
+    <span class="pill hot">10 项独立开关</span>
     <span class="pill">DSH ≥ 0.2.1</span>
     <span class="pill">MIT</span>
   </div>
@@ -573,7 +573,7 @@
     <div class="pv-head-main">
       <div class="pv-title-row">
         <span class="pv-name">dsh-nevstop-lab-flavor</span>
-        <span class="pv-version">v0.19.12</span>
+        <span class="pv-version">v0.19.13</span>
         <span class="pv-head-actions"><span class="pv-uninstall">卸载</span><span class="toggle"></span></span>
       </div>
       <div class="pv-desc">让 DSH 更贴合 NEVSTOP-LAB 使用习惯的本地化定制插件，各项定制按需开启。</div>
@@ -582,7 +582,7 @@
   <div class="pv-config">
     <div class="pv-config-head">
       <span class="pv-config-title">配置</span>
-      <span class="pv-update">v0.19.12<span class="pv-check">检查更新</span></span>
+      <span class="pv-update">v0.19.13<span class="pv-check">检查更新</span></span>
     </div>
     <p class="pv-intro">NEVSTOP-LAB 对 DSH 的本地化微调。每项可单独开关，齿轮展开该项配置，关闭即恢复 DSH 原生行为。</p>
       <div class="cards">
@@ -642,6 +642,14 @@
           </span>
           <span class="card-actions"><span class="gear"><svg class="ui"><use href="#i-gear"/></svg></span><span class="toggle"></span></span>
         </div>
+        <div class="card hl">
+          <span class="card-ico"><img src="../icons/lan.svg" alt=""></span>
+          <span class="card-text">
+            <span class="card-title">内网访问</span>
+            <span class="card-desc">默认开启 · 机器名与 IP 免密打开 · 仅监听局域网地址</span>
+          </span>
+          <span class="card-actions"><span class="gear"><svg class="ui"><use href="#i-gear"/></svg></span><span class="toggle"></span></span>
+        </div>
         <div class="card">
           <span class="card-ico"><img src="../icons/queue.svg" alt=""></span>
           <span class="card-text">
@@ -650,7 +658,7 @@
           </span>
           <span class="toggle"></span>
         </div>
-        <div class="card hl">
+        <div class="card">
           <span class="card-ico"><img src="../icons/memo.svg" alt=""></span>
           <span class="card-text">
             <span class="card-title">备忘录</span>
@@ -678,6 +686,7 @@
     <path d="M1261 826 L1261 862"/>
     <path d="M356 790 L302 866"/>
     <path d="M1265 740 L1212 780"/>
+    <path d="M318 612 L448 702"/>
   </g>
   <g fill="none" stroke="rgba(86,134,254,.9)" stroke-width="1.5">
     <circle cx="1342" cy="864" r="3.2"/>
@@ -689,6 +698,7 @@
     <circle cx="1261" cy="864" r="3.2"/>
     <circle cx="300" cy="866" r="3.2"/>
     <circle cx="1210" cy="782" r="3.2"/>
+    <circle cx="450" cy="704" r="3.2"/>
   </g>
 </svg>
 
@@ -701,6 +711,7 @@
 <div class="pin" style="left:336px;top:770px"><img src="../icons/machine.svg" alt=""><span class="n">7</span></div>
 <div class="pin" style="left:366px;top:720px"><img src="../icons/queue.svg" alt=""><span class="n">8</span></div>
 <div class="pin" style="left:1245px;top:700px"><img src="../icons/memo.svg" alt=""><span class="n">9</span></div>
+<div class="pin" style="left:298px;top:592px"><img src="../icons/lan.svg" alt=""><span class="n">10</span></div>
 </div>
 
 <div class="legend">
@@ -714,6 +725,7 @@
   <span class="lg-item"><span class="lg-num">7</span><img class="lg-ico" src="../icons/machine.svg" alt=""><span class="lg-text">本机标识</span></span>
   <span class="lg-item"><span class="lg-num">8</span><img class="lg-ico" src="../icons/queue.svg" alt=""><span class="lg-text">排队消息默认展开</span></span>
   <span class="lg-item"><span class="lg-num">9</span><img class="lg-ico" src="../icons/memo.svg" alt=""><span class="lg-text">备忘录</span></span>
+  <span class="lg-item"><span class="lg-num">10</span><img class="lg-ico" src="../icons/lan.svg" alt=""><span class="lg-text">内网访问</span></span>
 </div>
 
 <div class="mock-note">界面为示意图 · 实际效果以插件为准</div>
