@@ -135,6 +135,14 @@ async function testConfigAndFences() {
   check(defaults.features.lanAccess === true, 'lanAccess 默认开启')
   check(normalizeConfig({ features: { lanAccess: false } }).features.lanAccess === false, '显式关闭 lanAccess 保留')
   check(normalizeConfig({ features: { lanAccess: 'no' } }).features.lanAccess === true, '非法 lanAccess 回落默认开')
+  check(defaults.lanAccess.port === 8787, '内网访问端口默认 8787')
+  check(normalizeConfig({ lanAccess: { port: 9123 } }).lanAccess.port === 9123, '自定义端口保留')
+  check(normalizeConfig({ lanAccess: { port: 0 } }).lanAccess.port === 0, '端口 0 表示随机并保留')
+  check(normalizeConfig({ lanAccess: { port: '0' } }).lanAccess.port === 0, '字符串 0 端口可归一化')
+  check(normalizeConfig({ lanAccess: { port: 70000 } }).lanAccess.port === 8787, '越界端口回落 8787')
+  check(normalizeConfig({ lanAccess: { port: -1 } }).lanAccess.port === 8787, '负端口回落 8787')
+  check(normalizeConfig({ lanAccess: { port: 'abc' } }).lanAccess.port === 8787, '非法端口回落 8787')
+  check(normalizeConfig({ lanAccess: 'x' }).lanAccess.port === 8787, '非法 lanAccess 对象回落默认端口')
 
   // ---------- LAN address selection ----------
   const picked = collectLanAddresses({
@@ -395,6 +403,58 @@ async function testProxy() {
   })
 
   proxy.close()
+
+  // ---------- port 0: one random available port shared by the LAN addresses ----------
+  const randomProxy = createLanProxy({
+    target: { host: '127.0.0.1', port: upstreamPort, protocol: 'http:' },
+    credential: {
+      async prepare() {},
+      attach(headers) {
+        headers[LAN_AUTH_HEADER] = 'proxy-secret'
+      },
+    },
+    log: () => {},
+  })
+  randomProxy.update({
+    addresses: [{ address: '127.0.0.1', netmask: '255.0.0.0' }],
+    port: 0,
+    allowedHostnames: new Set(['test-pc.local', 'test-pc', '127.0.0.1']),
+  })
+  for (let i = 0; i < 100 && !(randomProxy.status().running && randomProxy.status().port > 0); i += 1) await wait(40)
+  const randomPort = randomProxy.status().port
+  check(randomProxy.status().running === true && Number.isInteger(randomPort) && randomPort > 0 && randomPort <= 65535, '端口 0 随机挑选到可用端口')
+  check(randomPort !== upstreamPort, '随机端口与上游 webserver 端口独立')
+  const randomRoot = await httpRequest({ port: randomPort, path: '/', headers: { host: `test-pc.local:${randomPort}` } })
+  check(randomRoot.status === 200 && randomRoot.body.includes('root-body'), '随机端口可正常提供内网页面')
+  randomProxy.close()
+
+  // ---------- occupied port surfaces a listen error ----------
+  const blocker = net.createServer()
+  await new Promise((resolve, reject) => {
+    blocker.once('error', reject)
+    blocker.listen(0, '127.0.0.1', resolve)
+  })
+  const blockedPort = blocker.address().port
+  const conflictProxy = createLanProxy({
+    target: { host: '127.0.0.1', port: upstreamPort, protocol: 'http:' },
+    credential: {
+      async prepare() {},
+      attach(headers) {
+        headers[LAN_AUTH_HEADER] = 'proxy-secret'
+      },
+    },
+    log: () => {},
+  })
+  conflictProxy.update({
+    addresses: [{ address: '127.0.0.1', netmask: '255.0.0.0' }],
+    port: blockedPort,
+    allowedHostnames: new Set(['test-pc.local', 'test-pc', '127.0.0.1']),
+  })
+  for (let i = 0; i < 100 && conflictProxy.status().errors.length === 0; i += 1) await wait(30)
+  check(conflictProxy.status().running === false && conflictProxy.status().errors.includes('EADDRINUSE'), '固定端口被占用时状态暴露监听异常')
+  conflictProxy.close()
+  await new Promise((resolve) => blocker.close(resolve))
+
   await closeHttp(upstream)
   check(seenUpgrades.length === 1, '被拒绝的升级请求未到达上游')
 }
@@ -404,6 +464,7 @@ async function testController() {
   let createdOptions
   const peer = { id: 'owner-peer' }
   let proxyClosed = false
+  let proxyCreations = 0
   let discoveryClosed = false
   let capturedCredential
   let capturedDiscovery
@@ -436,12 +497,15 @@ async function testController() {
     collectAddresses: () => [{ address: '192.168.1.20', netmask: '255.255.255.0' }],
     createProxy: ({ credential }) => {
       capturedCredential = credential
+      proxyCreations += 1
+      let lastDesired = 8787
       return {
         update(next) {
           proxyUpdates.push(next)
+          lastDesired = next.port
         },
         status() {
-          return { running: true, port: 43123, addresses: ['192.168.1.20'], errors: [] }
+          return { running: true, port: lastDesired === 0 ? 54321 : lastDesired, addresses: ['192.168.1.20'], errors: [] }
         },
         close() {
           proxyClosed = true
@@ -465,12 +529,30 @@ async function testController() {
 
   access.update({ features: { lanAccess: true } })
   const last = proxyUpdates[proxyUpdates.length - 1]
-  check(last !== undefined && last.port === 43123 && last.addresses[0].address === '192.168.1.20', '控制器把 webserver 端口与局域网地址交给代理')
+  check(last !== undefined && last.port === 8787 && last.addresses[0].address === '192.168.1.20', '没有配置端口时内网访问默认使用 8787')
+  check(last.port !== 43123, '内网访问端口与 DSH webserver 端口独立')
   check(last.allowedHostnames.has('my-pc.local') && last.allowedHostnames.has('my-pc') && last.allowedHostnames.has('192.168.1.20'), '代理放行主机名与 IP')
   check(capturedDiscovery !== undefined && capturedDiscovery.addresses[0] === '192.168.1.20' && capturedDiscovery.hostname === 'my-pc', '控制器启动机器名发现')
   const status = access.status()
   check(status.enabled === true && status.running === true, '状态显示已开启并在运行')
-  check(status.urls.some((item) => item.url === 'http://my-pc.local:43123') && status.urls.some((item) => item.url === 'http://192.168.1.20:43123'), '状态给出机器名与 IP 地址')
+  check(status.urls.some((item) => item.url === 'http://my-pc.local:8787') && status.urls.some((item) => item.url === 'http://192.168.1.20:8787'), '状态给出使用内网端口的机器名与 IP 地址')
+  check(status.port === 8787 && status.configuredPort === 8787, '状态暴露实际端口与配置端口')
+
+  access.update({ features: { lanAccess: true }, lanAccess: { port: 9123 } })
+  check(proxyUpdates[proxyUpdates.length - 1].port === 9123 && access.status().port === 9123, '自定义端口下发到代理并反映在状态')
+  check(access.status().urls.some((item) => item.url === 'http://my-pc.local:9123'), '自定义端口的地址正确')
+
+  access.update({ features: { lanAccess: true }, lanAccess: { port: 0 } })
+  const zeroStatus = access.status()
+  check(proxyUpdates[proxyUpdates.length - 1].port === 0, '端口 0 原样交给代理随机挑选')
+  check(zeroStatus.configuredPort === 0 && zeroStatus.port === 54321, '随机端口模式下状态使用代理实际端口')
+  check(zeroStatus.urls.some((item) => item.url === 'http://my-pc.local:54321'), '随机端口的地址使用实际端口')
+
+  const beforeRestart = proxyUpdates.length
+  proxyClosed = false
+  access.restart()
+  check(proxyClosed === true && proxyCreations === 2 && proxyUpdates.length === beforeRestart + 1, '应用重启会关闭旧代理并重新建立监听')
+  check(access.status().running === true, '重启后状态恢复运行')
   check(createdOptions !== undefined && createdOptions.principal.kind === 'owner', '0.3.x 适配创建 owner Peer')
   check(typeof provider?.authenticate === 'function', '0.3.x 适配注册认证 Provider')
 
@@ -484,7 +566,7 @@ async function testController() {
   check(provider.authenticate({ headers: {} }) === undefined, 'Provider 对无凭据请求不放行')
   check(provider.authenticate({ headers: new Headers({ [LAN_AUTH_HEADER]: secret }) }) === peer, 'Provider 兼容 Fetch Headers')
 
-  access.update({ features: { lanAccess: false } })
+  access.update({ features: { lanAccess: false }, lanAccess: { port: 8787 } })
   check(proxyClosed === true && discoveryClosed === true, '关闭开关时停止代理与机器名发现')
   check(access.status().enabled === false && access.status().running === false && access.status().urls.length === 0, '关闭后状态清空')
   access.dispose()
