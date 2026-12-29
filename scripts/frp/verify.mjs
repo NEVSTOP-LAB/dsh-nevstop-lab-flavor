@@ -94,7 +94,7 @@ function wsUpgrade(port, path, cookie) {
     const socket = net.connect(port, '127.0.0.1', () => {
       const lines = [
         `GET ${path} HTTP/1.1`,
-        'Host: www.supermanman.top',
+        'Host: www.example.com',
         'Connection: Upgrade',
         'Upgrade: websocket',
         'Sec-WebSocket-Version: 13',
@@ -200,7 +200,7 @@ async function testConfigAndCrypto() {
   check(normalizeConfig({ frpAccess: { name: '/../etc' } }).frpAccess.name === '', '实例名拒绝上级目录')
   check(normalizeConfig({ frpAccess: { name: 'bad name' } }).frpAccess.name === '', '实例名拒绝空格')
   check(normalizeConfig({ frpAccess: { serverPort: 0 } }).frpAccess.serverPort === 443, '非法端口回落 443')
-  check(normalizeConfig({ frpAccess: { publicHost: 'WWW.Supermanman.top.' } }).frpAccess.publicHost === 'www.supermanman.top', '公网域名归一化')
+  check(normalizeConfig({ frpAccess: { publicHost: 'WWW.Example.com.' } }).frpAccess.publicHost === 'www.example.com', '公网域名归一化')
 
   check(SESSION_TTL_MS === 24 * 60 * 60 * 1000 && SESSION_TTL_SECONDS === 86400, '会话有效期为 1 天')
   const hashed = hashPassword('correct horse battery staple')
@@ -213,9 +213,9 @@ async function testConfigAndCrypto() {
 
   const config = normalizeConfig({
     frpAccess: {
-      serverAddr: 'www.supermanman.top',
+      serverAddr: 'frp.example.com',
       serverPort: 443,
-      publicHost: 'www.supermanman.top',
+      publicHost: 'www.example.com',
       name: 'office',
       caFile: '/certs/ca.pem',
       certFile: '/certs/client.crt',
@@ -227,10 +227,10 @@ async function testConfigAndCrypto() {
   check(toml.includes('transport.tls.useSystemCa = true'), 'frpc 校验系统 CA')
   check(toml.includes('transport.tls.trustedCaFile = "/certs/ca.pem"'), 'frpc 支持自定义 CA')
   check(toml.includes('transport.tls.certFile = "/certs/client.crt"') && toml.includes('transport.tls.keyFile = "/certs/client.key"'), 'frpc 支持客户端证书')
-  check(toml.includes('transport.tls.serverName = "www.supermanman.top"'), 'frpc SNI 使用服务地址')
+  check(toml.includes('transport.tls.serverName = "frp.example.com"'), 'frpc SNI 使用服务地址')
   check(toml.includes('auth.token = "token-value"'), 'frpc token 写入配置')
   check(toml.includes('localPort = 43210'), 'frpc 指向本机门户端口')
-  check(toml.includes('customDomains = ["www.supermanman.top"]'), 'frpc 绑定公网域名')
+  check(toml.includes('customDomains = ["www.example.com"]'), 'frpc 绑定公网域名')
   check(toml.includes('locations = ["/dsh/office"]'), 'frpc 注册入口路径前缀')
   check(toml.includes('name = "dsh-test"'), 'frpc 代理名称可配置')
 }
@@ -304,7 +304,7 @@ async function testPortal() {
     prepare: async () => {},
     attach: (headers) => { headers[FRP_AUTH_HEADER] = 'portal-secret' },
   }
-  const publicHost = 'www.supermanman.top'
+  const publicHost = 'www.example.com'
   const publicPath = '/dsh/office/'
   const username = 'alice'
   const password = 's3cret-pass-word'
@@ -563,9 +563,9 @@ async function testController() {
   access.update({
     features: { frpAccess: true },
     frpAccess: {
-      serverAddr: 'www.supermanman.top',
+      serverAddr: 'frp.example.com',
       serverPort: 443,
-      publicHost: 'www.supermanman.top',
+      publicHost: 'www.example.com',
       name: 'office',
     },
   })
@@ -621,7 +621,7 @@ async function testController() {
   retryAccess.saveCredentials({ username: 'alice', password: 'correct-password', token: 'token-value' })
   retryAccess.update({
     features: { frpAccess: true },
-    frpAccess: { serverAddr: 'www.supermanman.top', serverPort: 443, publicHost: 'www.supermanman.top', name: 'retry' },
+    frpAccess: { serverAddr: 'frp.example.com', serverPort: 443, publicHost: 'www.example.com', name: 'retry' },
   })
   await wait(10)
   check(retryAccess.status().state === 'error' && retryAccess.status().lastError === 'FRPC_DOWNLOAD_FAILED', '下载失败进入错误状态')

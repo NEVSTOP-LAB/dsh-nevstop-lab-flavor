@@ -17,7 +17,7 @@
 ```
 
 - 每个 DSH 实例在本地只配置实例名 `name`，例如 `office`、`home`；插件自动生成入口 `/dsh/<name>/`，frpc 注册 `customDomains = ["<publicHost>"]` 与 `locations = ["/dsh/<name>"]`，frps 按最长前缀路由，nginx 不需要为每个实例增加配置。
-- 当前 aliyun-linux 的网站入口是 `https://www.supermanman.top/dsh/<实例>/`，复用 `www.supermanman.top` 的正式证书；不依赖泛域名证书或泛解析。
+- 网站入口是 `https://<publicHost>/dsh/<name>/`，复用服务器现有的正式 TLS 证书；不依赖泛域名证书或泛解析。
 - DSH 页面使用相对资源路径，门户剥离入口前缀后，`/assets/*`、`/api/*` 与 WebSocket 都回到 DSH 根路径；入口缺少结尾 `/` 时先 308 补全，避免相对资源解析到错误目录。
 
 ## 服务端配置
@@ -35,7 +35,7 @@ auth.method = "token"
 auth.token = "<与客户端一致>"
 ```
 
-nginx 在 `www.supermanman.top` 的 443 server 内保留 `/dsh/*` 并交给 frps vhost：
+nginx 在 `server_name` 对应的 443 server 内保留 `/dsh/*` 并交给 frps vhost：
 
 ```nginx
 location = /dsh {
@@ -57,7 +57,7 @@ location ^~ /dsh/ {
 }
 ```
 
-`proxy_pass` 末尾不加 `/`，保留 `/dsh/<实例>/...` 供 frps 的 `locations` 匹配。nginx 的 `/~!frp` 继续把 WSS 升级请求转发到 `127.0.0.1:7000`；`www.supermanman.top` 之外不要暴露 `7080`。
+`proxy_pass` 末尾不加 `/`，保留 `/dsh/<name>/...` 供 frps 的 `locations` 匹配。nginx 的 `/~!frp` 继续把 WSS 升级请求转发到 `127.0.0.1:7000`；公网只暴露 HTTPS，不要暴露 `7080`。
 
 ## 插件配置
 
@@ -66,9 +66,9 @@ location ^~ /dsh/ {
 | 配置 | 默认 | 含义 |
 |---|---|---|
 | `features.frpAccess` | `false` | 总开关；关闭立即停止门户与 frpc，恢复 DSH 原生行为 |
-| `frpAccess.serverAddr` | 空 | frps 服务域名或地址，例如 `www.supermanman.top` |
+| `frpAccess.serverAddr` | 空 | frps 服务域名或地址，例如 `frp.example.com` |
 | `frpAccess.serverPort` | `443` | WSS 入口端口，`1–65535` |
-| `frpAccess.publicHost` | 空 | 浏览器访问的域名，例如 `www.supermanman.top` |
+| `frpAccess.publicHost` | 空 | 浏览器访问的域名，例如 `www.example.com` |
 | `frpAccess.name` | 空 | 本地实例名；只允许小写字母、数字、连字符与下划线，长度 1–64；入口固定为 `/dsh/<name>/`，兼容填写 `/dsh/<name>/` 的旧写法 |
 | `frpAccess.serverName` | 空 | TLS SNI/证书校验主机名；留空使用 `serverAddr` |
 | `frpAccess.caFile` | 空 | 可选，自定义 CA 证书文件路径（PEM） |

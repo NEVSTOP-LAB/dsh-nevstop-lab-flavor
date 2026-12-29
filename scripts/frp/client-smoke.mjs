@@ -29,10 +29,10 @@ const labels = {
   'frpAccess.tokenConfigured': '已配置 token；留空保持不变',
   'frpAccess.tokenMissing': '尚未配置 token',
   'frpAccess.serverAddr': 'frps 服务地址',
-  'frpAccess.serverAddrHint': '例如 www.supermanman.top；frpc 通过 WSS（默认 443）连接。',
+  'frpAccess.serverAddrHint': '例如 frp.example.com；frpc 通过 WSS（默认 443）连接。',
   'frpAccess.serverPort': '服务端口',
   'frpAccess.publicHost': '公网域名',
-  'frpAccess.publicHostHint': 'nginx 反代使用的域名，例如 www.supermanman.top。',
+  'frpAccess.publicHostHint': 'nginx 反代使用的域名，例如 www.example.com。',
   'frpAccess.name': '实例名',
   'frpAccess.nameHint': '只填名称，例如 office；入口固定为 /dsh/<name>/。',
   'frpAccess.nameInvalid': '实例名只支持小写字母、数字、连字符与下划线，长度 1–64。',
@@ -89,7 +89,7 @@ const component = new Function('__scope__', 'with (__scope__) {\n' + componentSo
 const config = {
   ...DEFAULTS,
   features: { ...DEFAULTS.features, frpAccess: true },
-  frpAccess: { ...DEFAULTS.frpAccess, serverAddr: 'www.supermanman.top', publicHost: 'www.supermanman.top', name: 'office' },
+  frpAccess: { ...DEFAULTS.frpAccess, serverAddr: 'frp.example.com', publicHost: 'www.example.com', name: 'office' },
 }
 const tree = component({ config, save: async () => true })
 
@@ -101,7 +101,7 @@ const routeFor = (href) => new Function('window', routeSource + '\nreturn { CONF
   { location: { href } },
 )
 const rootRoutes = routeFor('http://127.0.0.1:3099/')
-const prefixedRoutes = routeFor('https://www.supermanman.top/dsh/office/')
+const prefixedRoutes = routeFor('https://www.example.com/dsh/office/')
 check(rootRoutes.CONFIG_URL === '/__dsh-nevstop-lab-flavor/config', '根路径下插件路由保持原生根地址')
 check(prefixedRoutes.CONFIG_URL === '/dsh/office/__dsh-nevstop-lab-flavor/config', '路径入口下配置路由自动带前缀')
 check(prefixedRoutes.FRP_STATUS_URL === '/dsh/office/__dsh-nevstop-lab-flavor/frp', '路径入口下 frp 状态路由自动带前缀')
