@@ -3,6 +3,8 @@
 
 # dsh-nevstop-lab-flavor
 
+[![DSH compatibility](https://github.com/NEVSTOP-LAB/dsh-nevstop-lab-flavor/actions/workflows/dsh-compat.yml/badge.svg)](https://github.com/NEVSTOP-LAB/dsh-nevstop-lab-flavor/actions/workflows/dsh-compat.yml)
+
 ![dsh-nevstop-lab-flavor 头图：DSH 插件页里的 NEVSTOP-LAB 配置，十项改动以带图标的 spotlight 标出](assets/hero.png)
 
 让 DSH 更贴合 NEVSTOP-LAB 使用习惯的本地化定制插件。功能逐项开关，关掉即恢复 DSH 原生行为。
