@@ -254,9 +254,9 @@
   .pv-update { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 11px; line-height: 16px; color: #9aa0a8; }
   .pv-check { padding: 1px 7px; border: 1px solid rgba(255, 255, 255, .14); border-radius: 6px; font-size: 10.5px; color: #b9bec6; }
   .pv-intro { margin: 0 0 6px; font-size: 11.5px; line-height: 17px; color: #9aa0a8; }
-  .cards { display: flex; flex-direction: column; gap: 5px; padding: 2px 0 8px; flex: none; }
+  .cards { display: flex; flex-direction: column; gap: 4px; padding: 2px 0 8px; flex: none; }
   .card {
-    height: 40px; flex: none; display: flex; align-items: center; gap: 12px; padding: 0 12px;
+    height: 38px; flex: none; display: flex; align-items: center; gap: 12px; padding: 0 12px;
     background: #232326; border: 1px solid rgba(255, 255, 255, .07); border-radius: 10px;
   }
   .card-ico { width: 28px; height: 28px; flex: none; border-radius: 7px; background: rgba(86, 134, 254, .12); display: flex; align-items: center; justify-content: center; }
@@ -301,18 +301,18 @@
   /* ---------- legend ---------- */
   .legend {
     position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 60;
-    width: max-content; height: 48px; display: flex; align-items: center; padding: 0 10px; border-radius: 12px;
+    width: max-content; height: 48px; display: flex; align-items: center; padding: 0 6px; border-radius: 12px;
     background: rgba(255, 255, 255, .035); border: 1px solid rgba(255, 255, 255, .08);
   }
-  .lg-label { font-size: 11px; color: #7f858e; letter-spacing: .05em; padding: 0 10px 0 4px; }
-  .lg-item { position: relative; display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border-radius: 8px; }
-  .lg-item + .lg-item::before { content: ""; position: absolute; left: -2px; top: 7px; width: 1px; height: 18px; background: rgba(255, 255, 255, .08); }
+  .lg-label { font-size: 10.5px; color: #7f858e; letter-spacing: .05em; padding: 0 6px 0 2px; }
+  .lg-item { position: relative; display: flex; align-items: center; gap: 5px; height: 32px; padding: 0 6px; border-radius: 8px; }
+  .lg-item + .lg-item::before { content: ""; position: absolute; left: -1px; top: 8px; width: 1px; height: 16px; background: rgba(255, 255, 255, .08); }
   .lg-num {
-    width: 16px; height: 16px; border-radius: 50%; background: #5686fe; color: #0a0c11;
-    font-size: 10px; font-weight: 700; display: flex; align-items: center; justify-content: center;
+    width: 14px; height: 14px; border-radius: 50%; background: #5686fe; color: #0a0c11;
+    font-size: 9px; font-weight: 700; display: flex; align-items: center; justify-content: center;
   }
-  .lg-ico { width: 16px; height: 16px; }
-  .lg-text { font-size: 12.5px; color: #c9cdd3; white-space: nowrap; }
+  .lg-ico { width: 14px; height: 14px; }
+  .lg-text { font-size: 11.5px; color: #c9cdd3; white-space: nowrap; }
 
   .mock-note { position: absolute; right: 26px; bottom: 10px; z-index: 60; font-size: 10px; color: #5f646d; letter-spacing: .02em; }
 </style>
@@ -360,10 +360,10 @@
   </div>
   <div class="headline">
     <h1>给 DSH 加上 NEVSTOP-LAB 的手感</h1>
-    <p>10 项定制，每项一个开关；图上用图标和编号标出改动位置。入口：<span class="accent">插件 → dsh-nevstop-lab-flavor → 配置</span></p>
+        <p>11 项定制，每项一个开关；图上用图标和编号标出改动位置。入口：<span class="accent">插件 → dsh-nevstop-lab-flavor → 配置</span></p>
   </div>
   <div class="head-pills">
-    <span class="pill hot">10 项独立开关</span>
+        <span class="pill hot">11 项独立开关</span>
     <span class="pill">DSH ≥ 0.2.1</span>
     <span class="pill">MIT</span>
   </div>
@@ -573,7 +573,7 @@
     <div class="pv-head-main">
       <div class="pv-title-row">
         <span class="pv-name">dsh-nevstop-lab-flavor</span>
-        <span class="pv-version">v0.19.14</span>
+        <span class="pv-version">v0.19.15</span>
         <span class="pv-head-actions"><span class="pv-uninstall">卸载</span><span class="toggle"></span></span>
       </div>
       <div class="pv-desc">让 DSH 更贴合 NEVSTOP-LAB 使用习惯的本地化定制插件，各项定制按需开启。</div>
@@ -582,7 +582,7 @@
   <div class="pv-config">
     <div class="pv-config-head">
       <span class="pv-config-title">配置</span>
-      <span class="pv-update">v0.19.14<span class="pv-check">检查更新</span></span>
+      <span class="pv-update">v0.19.15<span class="pv-check">检查更新</span></span>
     </div>
     <p class="pv-intro">NEVSTOP-LAB 对 DSH 的本地化微调。每项可单独开关，齿轮展开该项配置，关闭即恢复 DSH 原生行为。</p>
       <div class="cards">
@@ -651,6 +651,14 @@
           <span class="card-actions"><span class="gear"><svg class="ui"><use href="#i-gear"/></svg></span><span class="toggle"></span></span>
         </div>
         <div class="card">
+          <span class="card-ico"><img src="../icons/frp.svg" alt=""></span>
+          <span class="card-text">
+            <span class="card-title">公网 frp 映射</span>
+            <span class="card-desc">默认关闭 · 内置 frpc · /dsh/&lt;name&gt;/ HTTPS 入口 · 登录页与 1 天会话</span>
+          </span>
+          <span class="toggle off"></span>
+        </div>
+        <div class="card">
           <span class="card-ico"><img src="../icons/queue.svg" alt=""></span>
           <span class="card-text">
             <span class="card-title">排队消息默认展开</span>
@@ -687,6 +695,7 @@
     <path d="M356 790 L302 866"/>
     <path d="M1265 740 L1212 780"/>
     <path d="M318 612 L448 702"/>
+    <path d="M270 700 L448 744"/>
   </g>
   <g fill="none" stroke="rgba(86,134,254,.9)" stroke-width="1.5">
     <circle cx="1342" cy="864" r="3.2"/>
@@ -699,6 +708,8 @@
     <circle cx="300" cy="866" r="3.2"/>
     <circle cx="1210" cy="782" r="3.2"/>
     <circle cx="450" cy="704" r="3.2"/>
+    <circle cx="270" cy="700" r="3.2"/>
+    <circle cx="450" cy="744" r="3.2"/>
   </g>
 </svg>
 
@@ -712,6 +723,7 @@
 <div class="pin" style="left:366px;top:720px"><img src="../icons/queue.svg" alt=""><span class="n">8</span></div>
 <div class="pin" style="left:1245px;top:700px"><img src="../icons/memo.svg" alt=""><span class="n">9</span></div>
 <div class="pin" style="left:298px;top:592px"><img src="../icons/lan.svg" alt=""><span class="n">10</span></div>
+<div class="pin" style="left:250px;top:680px"><img src="../icons/frp.svg" alt=""><span class="n">11</span></div>
 </div>
 
 <div class="legend">
@@ -726,6 +738,7 @@
   <span class="lg-item"><span class="lg-num">8</span><img class="lg-ico" src="../icons/queue.svg" alt=""><span class="lg-text">排队消息默认展开</span></span>
   <span class="lg-item"><span class="lg-num">9</span><img class="lg-ico" src="../icons/memo.svg" alt=""><span class="lg-text">备忘录</span></span>
   <span class="lg-item"><span class="lg-num">10</span><img class="lg-ico" src="../icons/lan.svg" alt=""><span class="lg-text">内网访问</span></span>
+  <span class="lg-item"><span class="lg-num">11</span><img class="lg-ico" src="../icons/frp.svg" alt=""><span class="lg-text">公网 frp 映射</span></span>
 </div>
 
 <div class="mock-note">界面为示意图 · 实际效果以插件为准</div>
