@@ -26,7 +26,7 @@ http://<局域网IP>:<端口>
 - 代理只接受 Host 为当前局域网 IP、主机名或 `<主机名>.local` 的请求；拒绝跨站 `Sec-Fetch-Site`、非同源 `Origin` 与不同网段的来源地址。
 - 代理自带 mDNS 与 LLMNR 响应：mDNS 为 `<主机名>.local` 返回 A 记录，LLMNR 为裸主机名返回 A 记录。系统已有解析服务可用时仍可正常工作。
 - 转发到回环 webserver 时把 `Host`、`Origin`、`Referer` 改写成回环地址，并附带仅进程内可识别的凭据，因此局域网浏览器不需要登录：
-  - DSH 0.3.x 通过 `connection.authentication` 注册认证 Provider，只认代理附带的私有请求头并返回共享的 owner Peer；
+  - DSH 0.3.x 及之后版本通过 `connection.authentication` 注册认证 Provider，只认代理附带的私有请求头并返回共享的 owner Peer；
   - DSH 0.2.x 读取 `connection.browserAuth.launchToken`，经回环根路径换取浏览器会话 Cookie，由代理转发时附带。
 - HTML 响应会注入 `crypto.randomUUID` polyfill，页面可在 `http://局域网地址` 这种非安全上下文运行。
 - 网络地址变化后最多约 15 秒自动按当前端口重新绑定代理与机器名回应；关闭开关立即停止监听与发现并清空地址。
@@ -54,7 +54,7 @@ http://<局域网IP>:<端口>
 
 ## 兼容性与限制
 
-- 依赖 DSH 0.2.x / 0.3.x 的 `webServer` 路由与端口接口；0.3.x 走 Provider 适配，0.2.x 走 Cookie 适配。两套接口都不存在的宿主上只记录一次告警，不提供免密访问。
+- 依赖 DSH 0.2.x 及之后版本的 `webServer` 路由与端口接口；0.3.x 及之后走 Provider 适配，0.2.x 走 Cookie 适配。两套接口都不存在的宿主上只记录一次告警，不提供免密访问。
 - 固定端口已被其他程序占用时，该端口无法监听（卡片显示异常并自动重试）；可修改端口后点「应用」，或填 `0` 交给系统挑选。
 - 机器名访问依赖局域网解析：mDNS（`.local`）或 LLMNR（裸主机名）。个别手机浏览器不支持 `.local` 解析时需要改用局域网 IP。
 - 仅支持 IPv4 局域网地址；不修改系统 hosts、DNS 或防火墙。
