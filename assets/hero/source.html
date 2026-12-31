@@ -129,6 +129,11 @@
   .side-machine-usage { display: flex; align-items: baseline; min-width: 0; flex: 0 1 auto; overflow: hidden; white-space: nowrap; font-size: 10px; line-height: 13px; color: #7f848d; font-variant-numeric: tabular-nums; }
   .side-machine-usage span { flex: none; white-space: nowrap; }
   .side-machine-mem { color: #f2b84b; }
+  .side-frp {
+    display: flex; align-items: center; gap: 8px; padding: 2px 8px 8px; color: #a6abb3; font-size: 12.5px; line-height: 18px;
+  }
+  .side-frp-dot { width: 8px; height: 8px; border-radius: 50%; background: #3ecf8e; box-shadow: 0 0 0 3px rgba(62, 207, 142, .14); flex: none; }
+  .side-frp-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .avatar {
     width: 26px; height: 26px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
     background: linear-gradient(135deg, #5686fe, #8b5cf6); font-size: 11px; font-weight: 700; color: #fff; flex: none;
@@ -453,6 +458,11 @@
         </span>
       </div>
 
+      <div class="side-frp">
+        <span class="side-frp-dot"></span>
+        <span class="side-frp-label">frp 已连接</span>
+      </div>
+
       <div class="side-foot">
         <span class="avatar">N</span>
         <span class="side-user">nevstop</span>
@@ -573,7 +583,7 @@
     <div class="pv-head-main">
       <div class="pv-title-row">
         <span class="pv-name">dsh-nevstop-lab-flavor</span>
-        <span class="pv-version">v0.19.16</span>
+        <span class="pv-version">v0.19.17</span>
         <span class="pv-head-actions"><span class="pv-uninstall">卸载</span><span class="toggle"></span></span>
       </div>
       <div class="pv-desc">让 DSH 更贴合 NEVSTOP-LAB 使用习惯的本地化定制插件，各项定制按需开启。</div>
@@ -582,7 +592,7 @@
   <div class="pv-config">
     <div class="pv-config-head">
       <span class="pv-config-title">配置</span>
-      <span class="pv-update">v0.19.16<span class="pv-check">检查更新</span></span>
+      <span class="pv-update">v0.19.17<span class="pv-check">检查更新</span></span>
     </div>
     <p class="pv-intro">NEVSTOP-LAB 对 DSH 的本地化微调。每项可单独开关，齿轮展开该项配置，关闭即恢复 DSH 原生行为。</p>
       <div class="cards">
