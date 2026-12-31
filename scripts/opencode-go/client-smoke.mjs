@@ -450,6 +450,7 @@ try {
   const commitFetches = []
   const pinnedSha = 'a3554f20f1fbc009b7daf60ca477a4e1521bb312'
   let updateResult = { ok: true, value: { from: '0.19.11', to: '0.19.12', step: 'install', result: { changed: true, application: 'applied' } } }
+  let installResult = { ok: true, value: { application: 'applied' } }
   const badgeUpdateTarget = {
     ...badgeTarget,
     unwrapRemoteResult: (answer) => {
@@ -467,7 +468,7 @@ try {
     },
     useMachineInfo: () => ({ hostname: 'test-host', pluginVersion: '0.19.11' }),
     pluginManagerApi: {
-      installBundle: async (...args) => { updateCalls.push(['install', ...args]); return { ok: true, value: {} } },
+      installBundle: async (...args) => { updateCalls.push(['install', ...args]); return installResult },
       updateBundle: async (...args) => { updateCalls.push(['update', ...args]); return updateResult },
     },
     parseSemver: (value) => {
@@ -505,12 +506,27 @@ try {
   updateCalls.length = 0
   commitFetches.length = 0
   updateResult = { ok: true, value: { from: '0.19.11', to: '0.19.12', step: 'check', result: { changed: false, application: 'failed', stage: 'install', target: 'dsh-nevstop-lab-flavor', error: { code: 'invalid-spec', diagnostic: 'dsh-nevstop-lab-flavor is installed neither from a registry under its own name nor from a Git commit' } } } }
+  installResult = { ok: true, value: { application: 'applied' } }
   const retryTree = renderBadge()
   const retryButton = collectNodes(retryTree, (node) => node?.type === 'button').find((node) => collectText(node).join(' ').includes('update.applyTag'))
   retryButton?.props?.onClick()
   await new Promise((resolve) => setTimeout(resolve, 20))
+  const fallbackCall = updateCalls.find((call) => call[0] === 'install')
+  check(fallbackCall !== undefined && fallbackCall[1] === 'git+https://github.com/NEVSTOP-LAB/dsh-nevstop-lab-flavor.git#' + pinnedSha && fallbackCall[2]?.enabled === true, '标签固定的旧安装被宿主拒绝时改用完整 commit 的 installBundle 完成重新固定')
+  const fallbackBadgeText = collectText(renderBadge()).join(' ')
+  check(fallbackBadgeText.includes('update.installed') && fallbackBadgeText.includes('v0.19.12'), 'installBundle 回退成功后显示已安装版本')
+
+  updateStates.length = 0
+  updateStateIndex = 0
+  updateCalls.length = 0
+  commitFetches.length = 0
+  installResult = { ok: true, value: { application: 'failed', error: { code: 'invalid-spec', diagnostic: 'fallback install failed' } } }
+  const failedTree = renderBadge()
+  const failedButton = collectNodes(failedTree, (node) => node?.type === 'button').find((node) => collectText(node).join(' ').includes('update.applyTag'))
+  failedButton?.props?.onClick()
+  await new Promise((resolve) => setTimeout(resolve, 20))
   const repinTitle = collectNodes(renderBadge(), (node) => typeof node?.props?.title === 'string').map((node) => node.props.title).join('\n')
-  check(repinTitle.includes('update.repin') && repinTitle.includes('#' + pinnedSha) && source.includes("'update.repin': '当前安装不是完整 commit 固定的 git 来源，宿主拒绝升级。请在终端执行一次：dsh plugin --profile <profile> add {spec}'"), '标签固定的旧安装被宿主拒绝时给出重新固定到完整 commit 的命令')
+  check(repinTitle.includes('fallback install failed') && repinTitle.includes('update.repin') && repinTitle.includes('#' + pinnedSha) && source.includes("'update.repin': '当前安装不是完整 commit 固定的 git 来源，宿主拒绝升级。请在终端执行一次：dsh plugin --profile <profile> add {spec}'"), '回退安装也失败时显示错误原因与重新固定命令')
 
   // ---------- independent OpenCode Go key picker ----------
   const pickerStates = []
